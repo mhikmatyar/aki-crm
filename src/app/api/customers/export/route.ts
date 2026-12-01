@@ -1,6 +1,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { getWarrantyStatus } from '@/lib/utils'
+import {
+  fetchAllFilteredCustomers,
+  hasAnyActiveFilters,
+  parseCustomerFilterParams,
+  purchaseMatchesFilters,
+} from '@/lib/customer-search'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,41 +41,30 @@ export async function GET(request: Request) {
       )
     }
 
-    // 1. Fetch all customer profiles with nested vehicles and purchases
-    let allCustomers: any[] = []
-    let from = 0
-    const step = 1000
+    // 1. Parse active filters from URL query params
+    const url = new URL(request.url)
+    const rawParams: Record<string, string> = {}
+    url.searchParams.forEach((value, key) => {
+      rawParams[key] = value
+    })
+    const filters = parseCustomerFilterParams(rawParams)
+    const isFiltered = hasAnyActiveFilters(filters)
 
-    while (true) {
-      const { data, error } = await supabase
-        .from('customer_profiles')
-        .select(`
-          *,
-          vehicles (
-            *,
-            vehicle_purchases (*)
-          )
-        `)
-        .order('created_at', { ascending: false })
-        .range(from, from + step - 1)
+    // 2. Fetch filtered customer profiles with nested vehicles and purchases
+    const allCustomers = await fetchAllFilteredCustomers(supabase, filters)
 
-      if (error) {
-        console.error('Export fetch error:', error)
-        return NextResponse.json({ error: error.message }, { status: 500 })
-      }
+    const hasPurchaseFilter = Boolean(
+      filters.branch ||
+        (filters.warranty && filters.warranty !== 'all') ||
+        filters.warrantyMonths ||
+        filters.batteryBrand ||
+        filters.batteryType ||
+        (filters.tradeIn && filters.tradeIn !== 'all')
+    )
+    const brandNorm = filters.brand.toLowerCase()
+    const now = new Date()
 
-      if (data && data.length > 0) {
-        allCustomers.push(...data)
-      }
-
-      if (!data || data.length < step) {
-        break
-      }
-
-      from += step
-    }
-
-    // 2. Flatten data into spreadsheet rows (1 row per purchase, or 1 row per customer if no purchase)
+    // 3. Flatten data into spreadsheet rows (1 row per matching purchase, or 1 row per vehicle/customer if no purchase)
     interface ExportRow {
       kodeCustomer: string
       nama: string
@@ -94,12 +89,19 @@ export async function GET(request: Request) {
 
     allCustomers.forEach((cust) => {
       const vehicles = cust.vehicles || []
-      let hasPurchases = false
+      let hasMatchedRows = false
 
       vehicles.forEach((vehicle: any) => {
+        if (brandNorm && String(vehicle.merek_mobil || '').trim().toLowerCase() !== brandNorm) {
+          return
+        }
+
         const purchases = vehicle.vehicle_purchases || []
         purchases.forEach((pur: any) => {
-          hasPurchases = true
+          if (hasPurchaseFilter && !purchaseMatchesFilters(vehicle, pur, filters, now)) {
+            return
+          }
+          hasMatchedRows = true
           const warranty = getWarrantyStatus(pur.tanggal_pembelian, pur.durasi_garansi_bulan)
 
           rows.push({
@@ -123,9 +125,9 @@ export async function GET(request: Request) {
           })
         })
 
-        // If vehicle has no purchases
-        if (purchases.length === 0) {
-          hasPurchases = true
+        // If vehicle has no purchases (only include when no purchase-specific filter is active)
+        if (purchases.length === 0 && !hasPurchaseFilter) {
+          hasMatchedRows = true
           rows.push({
             kodeCustomer: cust.kode_customer || '-',
             nama: cust.nama,
@@ -148,8 +150,8 @@ export async function GET(request: Request) {
         }
       })
 
-      // If customer has no vehicles at all
-      if (!hasPurchases && vehicles.length === 0) {
+      // If customer has no matching vehicles/purchases (only include when no vehicle/purchase filter is active)
+      if (!hasMatchedRows && vehicles.length === 0 && !brandNorm && !hasPurchaseFilter) {
         rows.push({
           kodeCustomer: cust.kode_customer || '-',
           nama: cust.nama,
@@ -172,9 +174,9 @@ export async function GET(request: Request) {
       }
     })
 
-    // 3. Generate Microsoft Excel XML Spreadsheet
+    // 4. Generate Microsoft Excel XML Spreadsheet
     const dateFormatted = new Date().toISOString().split('T')[0]
-    const filename = `Data-Customer-Pusat-Aki-${dateFormatted}.xls`
+    const filename = `Data-Customer-Pusat-Aki${isFiltered ? '-Filtered' : ''}-${dateFormatted}.xls`
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <?mso-application progid="Excel.Sheet"?>

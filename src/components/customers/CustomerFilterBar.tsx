@@ -1,0 +1,398 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { Search, SlidersHorizontal, X, ChevronDown, ChevronUp } from 'lucide-react'
+import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
+import {
+  buildCustomerFilterQueryString,
+  countActiveAdvancedFilters,
+  hasAnyActiveFilters,
+  type CustomerFilterOptions,
+  type CustomerFilterParams,
+} from '@/lib/customer-search'
+
+interface CustomerFilterBarProps {
+  filters: CustomerFilterParams
+  options: CustomerFilterOptions
+}
+
+const AGE_FILTERS = [
+  { value: 'all', label: 'Semua Usia' },
+  { value: '<3', label: 'Kurang dari 3 bulan (<3 bln)' },
+  { value: '3-6', label: '3 - 6 bulan' },
+  { value: '6-12', label: '6 - 12 bulan' },
+  { value: '12-18', label: '12 - 18 bulan' },
+  { value: '>18', label: 'Lebih dari 18 bulan (>18 bln)' },
+]
+
+const AGE_SHORT_LABELS: Record<string, string> = {
+  '<3': '<3 bln',
+  '3-6': '3-6 bln',
+  '6-12': '6-12 bln',
+  '12-18': '12-18 bln',
+  '>18': '>18 bln',
+}
+
+const WARRANTY_LABELS: Record<string, string> = {
+  valid: 'Garansi Valid (Aktif)',
+  expiring: 'Akan Habis (≤ 30 hari)',
+  expired: 'Garansi Expired',
+}
+
+export default function CustomerFilterBar({ filters, options }: CustomerFilterBarProps) {
+  const router = useRouter()
+  const activeFilterCount = countActiveAdvancedFilters(filters)
+  const anyActive = hasAnyActiveFilters(filters) || filters.sort !== 'newest'
+
+  const [searchInput, setSearchInput] = useState(filters.search)
+  const [showAdvanced, setShowAdvanced] = useState(activeFilterCount > 0)
+
+  useEffect(() => {
+    setSearchInput(filters.search)
+  }, [filters.search])
+
+  useEffect(() => {
+    if (activeFilterCount > 0) {
+      setShowAdvanced(true)
+    }
+  }, [activeFilterCount])
+
+  const navigateWith = (overrides: Partial<CustomerFilterParams>) => {
+    const qs = buildCustomerFilterQueryString(
+      { ...filters, search: searchInput.trim() },
+      { ...overrides, page: 1 }
+    )
+    router.push(qs ? `/customers?${qs}` : '/customers')
+  }
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    navigateWith({ search: searchInput.trim() })
+  }
+
+  const selectClass =
+    'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
+  const filterLabelClass = 'block text-xs font-medium text-gray-600 mb-1'
+
+  const activeChips: Array<{ key: keyof CustomerFilterParams; label: string; resetValue: string }> = []
+  if (filters.age !== 'all') {
+    activeChips.push({
+      key: 'age',
+      label: `Usia Beli: ${AGE_SHORT_LABELS[filters.age] || filters.age}`,
+      resetValue: 'all',
+    })
+  }
+  if (filters.brand) activeChips.push({ key: 'brand', label: `Merek Mobil: ${filters.brand}`, resetValue: '' })
+  if (filters.branch) activeChips.push({ key: 'branch', label: `Cabang: ${filters.branch}`, resetValue: '' })
+  if (filters.customerType !== 'all') {
+    activeChips.push({
+      key: 'customerType',
+      label: `Tipe: ${filters.customerType === 'agen' ? 'Agen / Dealer' : 'Regular'}`,
+      resetValue: 'all',
+    })
+  }
+  if (filters.warranty !== 'all') {
+    activeChips.push({
+      key: 'warranty',
+      label: `Garansi: ${WARRANTY_LABELS[filters.warranty] || filters.warranty}`,
+      resetValue: 'all',
+    })
+  }
+  if (filters.warrantyMonths) {
+    activeChips.push({
+      key: 'warrantyMonths',
+      label: `Durasi Garansi: ${filters.warrantyMonths} bln`,
+      resetValue: '',
+    })
+  }
+  if (filters.batteryBrand) {
+    activeChips.push({
+      key: 'batteryBrand',
+      label: `Merek Aki: ${filters.batteryBrand}`,
+      resetValue: '',
+    })
+  }
+  if (filters.batteryType) {
+    activeChips.push({
+      key: 'batteryType',
+      label: `Tipe Aki: ${filters.batteryType}`,
+      resetValue: '',
+    })
+  }
+  if (filters.tradeIn !== 'all') {
+    activeChips.push({
+      key: 'tradeIn',
+      label: `Tukar Tambah: ${filters.tradeIn === 'yes' ? 'Ya' : 'Tidak'}`,
+      resetValue: 'all',
+    })
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
+      {/* Baris Utama: Search, Sort, Toggle Filter, Cari, Reset */}
+      <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row gap-2.5">
+        <div className="flex-1 relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+          <input
+            type="text"
+            name="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Cari nama, nomor, plat, mobil, atau aki..."
+            className="w-full pl-9 pr-4 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          />
+        </div>
+
+        <select
+          name="sort"
+          value={filters.sort}
+          onChange={(e) => navigateWith({ sort: e.target.value })}
+          className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          aria-label="Urutkan customer"
+        >
+          <option value="newest">Pembelian terbaru</option>
+          <option value="oldest">Pembelian terlama</option>
+          <option value="name">Nama A-Z</option>
+        </select>
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-sm rounded-lg border font-medium transition-colors ${
+              showAdvanced || activeFilterCount > 0
+                ? 'border-blue-500 bg-blue-50 text-blue-700'
+                : 'border-gray-300 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            <SlidersHorizontal size={15} />
+            <span>Filter</span>
+            {activeFilterCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 text-xs font-semibold rounded-full bg-blue-600 text-white">
+                {activeFilterCount}
+              </span>
+            )}
+            {showAdvanced ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
+
+          <button
+            type="submit"
+            className="px-4 py-2 text-sm rounded-lg bg-red-600 text-white font-medium hover:bg-red-700 transition-colors"
+          >
+            Cari
+          </button>
+
+          {anyActive && (
+            <Link
+              href="/customers"
+              onClick={() => setSearchInput('')}
+              className="px-3.5 py-2 text-sm rounded-lg border border-gray-300 text-gray-600 font-medium hover:bg-gray-50 transition-colors"
+            >
+              Reset
+            </Link>
+          )}
+        </div>
+      </form>
+
+      {/* Panel Filter */}
+      {showAdvanced && (
+        <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div>
+            <label htmlFor="filter-age" className={filterLabelClass}>
+              Usia Pembelian
+            </label>
+            <select
+              id="filter-age"
+              value={filters.age}
+              onChange={(e) => navigateWith({ age: e.target.value })}
+              className={selectClass}
+            >
+              {AGE_FILTERS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-brand" className={filterLabelClass}>
+              Merek Kendaraan
+            </label>
+            <select
+              id="filter-brand"
+              value={filters.brand}
+              onChange={(e) => navigateWith({ brand: e.target.value })}
+              className={selectClass}
+            >
+              <option value="">Semua Merek</option>
+              {VEHICLE_BRAND_GROUPS.map((group) => (
+                <optgroup key={group.group} label={group.group}>
+                  {group.brands.map((brand) => (
+                    <option key={brand} value={brand}>
+                      {brand}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+              {options.customBrands.length > 0 && (
+                <optgroup label="Merek Custom Lainnya">
+                  {options.customBrands.map((brand) => (
+                    <option key={brand} value={brand}>
+                      {brand}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-branch" className={filterLabelClass}>
+              Cabang Pembelian
+            </label>
+            <select
+              id="filter-branch"
+              value={filters.branch}
+              onChange={(e) => navigateWith({ branch: e.target.value })}
+              className={selectClass}
+            >
+              <option value="">Semua Cabang</option>
+              {options.branches.map((branch) => (
+                <option key={branch} value={branch}>
+                  {branch}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-customer-type" className={filterLabelClass}>
+              Tipe Customer
+            </label>
+            <select
+              id="filter-customer-type"
+              value={filters.customerType}
+              onChange={(e) => navigateWith({ customerType: e.target.value })}
+              className={selectClass}
+            >
+              <option value="all">Semua Tipe</option>
+              <option value="agen">Agen / Dealer</option>
+              <option value="regular">Regular</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-warranty" className={filterLabelClass}>
+              Status Garansi
+            </label>
+            <select
+              id="filter-warranty"
+              value={filters.warranty}
+              onChange={(e) => navigateWith({ warranty: e.target.value })}
+              className={selectClass}
+            >
+              <option value="all">Semua Status Garansi</option>
+              <option value="valid">Garansi Valid (Aktif)</option>
+              <option value="expiring">Akan Habis (≤ 30 hari)</option>
+              <option value="expired">Garansi Expired</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-warranty-months" className={filterLabelClass}>
+              Durasi / Usia Garansi
+            </label>
+            <select
+              id="filter-warranty-months"
+              value={filters.warrantyMonths}
+              onChange={(e) => navigateWith({ warrantyMonths: e.target.value })}
+              className={selectClass}
+            >
+              <option value="">Semua Durasi</option>
+              {options.warrantyMonthsList.map((m) => (
+                <option key={m} value={String(m)}>
+                  {m} Bulan
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-battery-brand" className={filterLabelClass}>
+              Merek Aki
+            </label>
+            <select
+              id="filter-battery-brand"
+              value={filters.batteryBrand}
+              onChange={(e) => navigateWith({ batteryBrand: e.target.value })}
+              className={selectClass}
+            >
+              <option value="">Semua Merek Aki</option>
+              {options.batteryBrands.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-battery-type" className={filterLabelClass}>
+              Tipe Aki
+            </label>
+            <select
+              id="filter-battery-type"
+              value={filters.batteryType}
+              onChange={(e) => navigateWith({ batteryType: e.target.value })}
+              className={selectClass}
+            >
+              <option value="">Semua Tipe Aki</option>
+              {options.batteryTypes.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-trade-in" className={filterLabelClass}>
+              Tukar Tambah
+            </label>
+            <select
+              id="filter-trade-in"
+              value={filters.tradeIn}
+              onChange={(e) => navigateWith({ tradeIn: e.target.value })}
+              className={selectClass}
+            >
+              <option value="all">Semua Transaksi</option>
+              <option value="yes">Ya (Tukar Tambah)</option>
+              <option value="no">Tidak (Non Tukar Tambah)</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Chip Filter Aktif */}
+      {activeChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="text-xs text-gray-500">Filter aktif:</span>
+          {activeChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => navigateWith({ [chip.key]: chip.resetValue })}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
+            >
+              <span>{chip.label}</span>
+              <X size={12} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

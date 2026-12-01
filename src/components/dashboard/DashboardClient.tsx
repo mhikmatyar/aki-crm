@@ -1,7 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { Users, Bell, Car, AlertTriangle, CheckCircle2, MessageCircle, RefreshCw } from 'lucide-react'
+import { useState, useEffect, useMemo } from 'react'
+import { Users, Bell, AlertTriangle, CheckCircle2, MessageCircle, RefreshCw, SlidersHorizontal, ChevronDown, ChevronUp, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -9,6 +9,8 @@ import { Select } from '@/components/ui/select'
 import WAModal from '@/components/customers/WAModal'
 import Pagination from '@/components/ui/Pagination'
 import { createClient } from '@/lib/supabase/client'
+import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
+import { dedupeCaseInsensitive, matchesAgeFilter, matchesWarrantyFilter } from '@/lib/customer-search'
 
 interface DashboardStats {
   totalCustomers: number
@@ -30,11 +32,14 @@ interface ReminderItem {
   vehicleId: string
   platNomor: string | null
   jenisMobil: string
+  merekMobil: string
   merekAki: string
   tipeAki: string
   hargaBeli: number
   tanggalPembelian: string
+  durasiGaransiBulan: number
   tukarTambah: boolean
+  cabangRaw: string
   cabangNama: string
   ageDays: number
   ageMonths: number
@@ -66,13 +71,37 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
   const [milestoneFilter, setMilestoneFilter] = useState<'all' | '12' | '18' | '24'>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'waiting' | 'done'>('all')
   const [scheduleFilter, setScheduleFilter] = useState<'all' | 'due' | 'overdue'>('all')
+  const [ageFilter, setAgeFilter] = useState<'all' | '<3' | '3-6' | '6-12' | '12-18' | '>18'>('all')
+  const [brandFilter, setBrandFilter] = useState('')
+  const [branchFilter, setBranchFilter] = useState('')
+  const [customerTypeFilter, setCustomerTypeFilter] = useState<'all' | 'agen' | 'regular'>('all')
+  const [warrantyFilter, setWarrantyFilter] = useState<'all' | 'valid' | 'expiring' | 'expired'>('all')
+  const [warrantyMonthsFilter, setWarrantyMonthsFilter] = useState('')
+  const [batteryBrandFilter, setBatteryBrandFilter] = useState('')
+  const [batteryTypeFilter, setBatteryTypeFilter] = useState('')
+  const [tradeInFilter, setTradeInFilter] = useState<'all' | 'yes' | 'no'>('all')
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [isLoading, setIsLoading] = useState(true)
   
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchTerm, milestoneFilter, statusFilter, scheduleFilter])
+  }, [
+    searchTerm,
+    milestoneFilter,
+    statusFilter,
+    scheduleFilter,
+    ageFilter,
+    brandFilter,
+    branchFilter,
+    customerTypeFilter,
+    warrantyFilter,
+    warrantyMonthsFilter,
+    batteryBrandFilter,
+    batteryTypeFilter,
+    tradeInFilter,
+  ])
   
   // WA Modal state
   const [activeWaModal, setActiveWaModal] = useState<{
@@ -194,11 +223,14 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
           vehicleId: vehicle.id,
           platNomor: vehicle.plat_nomor,
           jenisMobil: vehicle.jenis_mobil,
+          merekMobil: vehicle.merek_mobil || '',
           merekAki: purchase.merek_aki,
           tipeAki: purchase.tipe_aki,
           hargaBeli: purchase.harga_beli,
           tanggalPembelian: purchase.tanggal_pembelian,
+          durasiGaransiBulan: purchase.durasi_garansi_bulan || 0,
           tukarTambah: purchase.tukar_tambah,
+          cabangRaw: (purchase.lokasi_cabang || '').trim(),
           cabangNama: purchase.lokasi_cabang || 'Pusat',
           ageDays,
           ageMonths,
@@ -262,13 +294,68 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     }
   }
 
+  const filterOptions = useMemo(() => {
+    const predefinedUpper = new Set(
+      VEHICLE_BRAND_GROUPS.flatMap((g) => g.brands.map((b) => b.toUpperCase()))
+    )
+    const allBrands = dedupeCaseInsensitive(reminders.map((r) => r.merekMobil), true)
+    const customBrands = allBrands.filter((b) => !predefinedUpper.has(b.toUpperCase()))
+    const branches = dedupeCaseInsensitive(reminders.map((r) => r.cabangRaw))
+    const batteryBrands = dedupeCaseInsensitive(reminders.map((r) => r.merekAki), true)
+    const batteryTypes = dedupeCaseInsensitive(reminders.map((r) => r.tipeAki), true)
+    const warrantyMonthsList = Array.from(
+      new Set(reminders.map((r) => r.durasiGaransiBulan).filter((n) => n > 0))
+    ).sort((a, b) => a - b)
+
+    return { customBrands, branches, batteryBrands, batteryTypes, warrantyMonthsList }
+  }, [reminders])
+
+  const activeAdvancedCount = [
+    ageFilter !== 'all',
+    brandFilter !== '',
+    branchFilter !== '',
+    customerTypeFilter !== 'all',
+    warrantyFilter !== 'all',
+    warrantyMonthsFilter !== '',
+    batteryBrandFilter !== '',
+    batteryTypeFilter !== '',
+    tradeInFilter !== 'all',
+  ].filter(Boolean).length
+
+  const anyFilterActive =
+    searchTerm !== '' ||
+    milestoneFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    scheduleFilter !== 'all' ||
+    activeAdvancedCount > 0
+
+  const resetAllFilters = () => {
+    setSearchTerm('')
+    setMilestoneFilter('all')
+    setStatusFilter('all')
+    setScheduleFilter('all')
+    setAgeFilter('all')
+    setBrandFilter('')
+    setBranchFilter('')
+    setCustomerTypeFilter('all')
+    setWarrantyFilter('all')
+    setWarrantyMonthsFilter('')
+    setBatteryBrandFilter('')
+    setBatteryTypeFilter('')
+    setTradeInFilter('all')
+  }
+
+  const nowForFilter = new Date()
   const filteredReminders = reminders.filter(item => {
+    const q = searchTerm.toLowerCase()
     const matchesSearch = searchTerm === '' || 
-      item.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      item.customerName.toLowerCase().includes(q) ||
       item.nomorTelp.includes(searchTerm) ||
-      (item.platNomor && item.platNomor.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      item.jenisMobil.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.tipeAki.toLowerCase().includes(searchTerm.toLowerCase())
+      (item.platNomor && item.platNomor.toLowerCase().includes(q)) ||
+      item.jenisMobil.toLowerCase().includes(q) ||
+      item.merekMobil.toLowerCase().includes(q) ||
+      item.merekAki.toLowerCase().includes(q) ||
+      item.tipeAki.toLowerCase().includes(q)
       
     const matchesMilestone = milestoneFilter === 'all' || item.milestone === Number(milestoneFilter)
     
@@ -282,8 +369,45 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     }
       
     const matchesSchedule = scheduleFilter === 'all' || item.status === scheduleFilter
+    const matchesAge = matchesAgeFilter(item.tanggalPembelian, ageFilter, nowForFilter)
+    const matchesBrand = !brandFilter || item.merekMobil.trim().toLowerCase() === brandFilter.toLowerCase()
+    const matchesBranch = !branchFilter || item.cabangRaw.toLowerCase() === branchFilter.toLowerCase()
+    const matchesCustomerType =
+      customerTypeFilter === 'all' ||
+      (customerTypeFilter === 'agen' && item.isAgen === true) ||
+      (customerTypeFilter === 'regular' && Boolean(item.isAgen) === false)
+    const matchesWarranty = matchesWarrantyFilter(
+      item.tanggalPembelian,
+      item.durasiGaransiBulan,
+      warrantyFilter,
+      nowForFilter
+    )
+    const matchesWarrantyMonths =
+      !warrantyMonthsFilter || item.durasiGaransiBulan === Number(warrantyMonthsFilter)
+    const matchesBatteryBrand =
+      !batteryBrandFilter || item.merekAki.trim().toLowerCase() === batteryBrandFilter.toLowerCase()
+    const matchesBatteryType =
+      !batteryTypeFilter || item.tipeAki.trim().toLowerCase() === batteryTypeFilter.toLowerCase()
+    const matchesTradeIn =
+      tradeInFilter === 'all' ||
+      (tradeInFilter === 'yes' && item.tukarTambah === true) ||
+      (tradeInFilter === 'no' && Boolean(item.tukarTambah) === false)
 
-    return matchesSearch && matchesMilestone && matchesStatus && matchesSchedule
+    return (
+      matchesSearch &&
+      matchesMilestone &&
+      matchesStatus &&
+      matchesSchedule &&
+      matchesAge &&
+      matchesBrand &&
+      matchesBranch &&
+      matchesCustomerType &&
+      matchesWarranty &&
+      matchesWarrantyMonths &&
+      matchesBatteryBrand &&
+      matchesBatteryType &&
+      matchesTradeIn
+    )
   })
 
   const sortedReminders = [...filteredReminders].sort((a, b) => {
@@ -410,62 +534,352 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
       {/* Main List Workspace */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
         {/* Filter Toolbar */}
-        <div className="p-4 border-b border-gray-100 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between bg-gray-50/50">
-          <div className="flex-1 max-w-md">
-            <input
-              type="text"
-              placeholder="Cari nama, plat, nomor telp, aki..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
-            />
+        <div className="p-4 border-b border-gray-100 space-y-3 bg-gray-50/50">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex-1 max-w-md">
+              <input
+                type="text"
+                placeholder="Cari nama, plat, mobil, nomor telp, aki..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Milestone Filter */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-gray-500 font-medium whitespace-nowrap">Milestone:</span>
+                <Select
+                  value={milestoneFilter}
+                  onChange={(e) => setMilestoneFilter(e.target.value as any)}
+                  className="w-32 py-1 text-xs"
+                >
+                  <option value="all">Semua</option>
+                  <option value="12">12 Bulan</option>
+                  <option value="18">18 Bulan</option>
+                  <option value="24">24 Bulan</option>
+                </Select>
+              </div>
+
+              {/* Status Filter */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-gray-500 font-medium whitespace-nowrap">Status:</span>
+                <Select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as any)}
+                  className="w-38 py-1 text-xs"
+                >
+                  <option value="all">Semua Status</option>
+                  <option value="pending">Belum Remind</option>
+                  <option value="waiting">Menunggu Respon</option>
+                  <option value="done">Selesai (Ada Respon)</option>
+                </Select>
+              </div>
+
+              {/* Schedule Filter */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-gray-500 font-medium whitespace-nowrap">Jadwal:</span>
+                <Select
+                  value={scheduleFilter}
+                  onChange={(e) => setScheduleFilter(e.target.value as any)}
+                  className="w-36 py-1 text-xs"
+                >
+                  <option value="all">Semua Jadwal</option>
+                  <option value="due">Jadwal Remind</option>
+                  <option value="overdue">Terlewat</option>
+                </Select>
+              </div>
+
+              {/* Toggle Filter Lanjutan */}
+              <button
+                type="button"
+                onClick={() => setShowAdvancedFilters((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-colors ${
+                  showAdvancedFilters || activeAdvancedCount > 0
+                    ? 'border-blue-500 bg-blue-50 text-blue-700'
+                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <SlidersHorizontal size={14} />
+                <span>Filter</span>
+                {activeAdvancedCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 text-[10px] font-semibold rounded-full bg-blue-600 text-white">
+                    {activeAdvancedCount}
+                  </span>
+                )}
+                {showAdvancedFilters ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </button>
+
+              {anyFilterActive && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-gray-300 bg-white text-gray-600 font-medium hover:bg-gray-50 transition-colors"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {/* Milestone Filter */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-gray-500 font-medium whitespace-nowrap">Milestone:</span>
-              <Select
-                value={milestoneFilter}
-                onChange={(e) => setMilestoneFilter(e.target.value as any)}
-                className="w-32 py-1 text-xs"
-              >
-                <option value="all">Semua</option>
-                <option value="12">12 Bulan</option>
-                <option value="18">18 Bulan</option>
-                <option value="24">24 Bulan</option>
-              </Select>
-            </div>
+          {/* Panel Filter Lanjutan (3x3) */}
+          {showAdvancedFilters && (
+            <div className="pt-3 border-t border-gray-200/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Usia Pembelian</label>
+                <Select
+                  value={ageFilter}
+                  onChange={(e) => setAgeFilter(e.target.value as any)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="all">Semua Usia</option>
+                  <option value="<3">Kurang dari 3 bulan (&lt;3 bln)</option>
+                  <option value="3-6">3 - 6 bulan</option>
+                  <option value="6-12">6 - 12 bulan</option>
+                  <option value="12-18">12 - 18 bulan</option>
+                  <option value=">18">Lebih dari 18 bulan (&gt;18 bln)</option>
+                </Select>
+              </div>
 
-            {/* Status Filter */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-gray-500 font-medium whitespace-nowrap">Status:</span>
-              <Select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as any)}
-                className="w-38 py-1 text-xs"
-              >
-                <option value="all">Semua Status</option>
-                <option value="pending">Belum Remind</option>
-                <option value="waiting">Menunggu Respon</option>
-                <option value="done">Selesai (Ada Respon)</option>
-              </Select>
-            </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Merek Kendaraan</label>
+                <Select
+                  value={brandFilter}
+                  onChange={(e) => setBrandFilter(e.target.value)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="">Semua Merek</option>
+                  {VEHICLE_BRAND_GROUPS.map((group) => (
+                    <optgroup key={group.group} label={group.group}>
+                      {group.brands.map((brand) => (
+                        <option key={brand} value={brand}>
+                          {brand}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  {filterOptions.customBrands.length > 0 && (
+                    <optgroup label="Merek Custom Lainnya">
+                      {filterOptions.customBrands.map((brand) => (
+                        <option key={brand} value={brand}>
+                          {brand}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </Select>
+              </div>
 
-            {/* Schedule Filter */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-gray-500 font-medium whitespace-nowrap">Jadwal:</span>
-              <Select
-                value={scheduleFilter}
-                onChange={(e) => setScheduleFilter(e.target.value as any)}
-                className="w-36 py-1 text-xs"
-              >
-                <option value="all">Semua Jadwal</option>
-                <option value="due">Jadwal Remind</option>
-                <option value="overdue">Terlewat</option>
-              </Select>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Cabang Pembelian</label>
+                <Select
+                  value={branchFilter}
+                  onChange={(e) => setBranchFilter(e.target.value)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="">Semua Cabang</option>
+                  {filterOptions.branches.map((branch) => (
+                    <option key={branch} value={branch}>
+                      {branch}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Tipe Customer</label>
+                <Select
+                  value={customerTypeFilter}
+                  onChange={(e) => setCustomerTypeFilter(e.target.value as any)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="all">Semua Tipe</option>
+                  <option value="agen">Agen / Dealer</option>
+                  <option value="regular">Regular</option>
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Status Garansi</label>
+                <Select
+                  value={warrantyFilter}
+                  onChange={(e) => setWarrantyFilter(e.target.value as any)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="all">Semua Status Garansi</option>
+                  <option value="valid">Garansi Valid (Aktif)</option>
+                  <option value="expiring">Akan Habis (≤ 30 hari)</option>
+                  <option value="expired">Garansi Expired</option>
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Durasi / Usia Garansi</label>
+                <Select
+                  value={warrantyMonthsFilter}
+                  onChange={(e) => setWarrantyMonthsFilter(e.target.value)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="">Semua Durasi</option>
+                  {filterOptions.warrantyMonthsList.map((m) => (
+                    <option key={m} value={String(m)}>
+                      {m} Bulan
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Merek Aki</label>
+                <Select
+                  value={batteryBrandFilter}
+                  onChange={(e) => setBatteryBrandFilter(e.target.value)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="">Semua Merek Aki</option>
+                  {filterOptions.batteryBrands.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Tipe Aki</label>
+                <Select
+                  value={batteryTypeFilter}
+                  onChange={(e) => setBatteryTypeFilter(e.target.value)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="">Semua Tipe Aki</option>
+                  {filterOptions.batteryTypes.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Tukar Tambah</label>
+                <Select
+                  value={tradeInFilter}
+                  onChange={(e) => setTradeInFilter(e.target.value as any)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="all">Semua Transaksi</option>
+                  <option value="yes">Ya (Tukar Tambah)</option>
+                  <option value="no">Tidak (Non Tukar Tambah)</option>
+                </Select>
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* Chip Filter Aktif */}
+          {activeAdvancedCount > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-xs text-gray-500">Filter aktif:</span>
+              {ageFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setAgeFilter('all')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Usia Beli: {ageFilter} bln</span>
+                  <X size={12} />
+                </button>
+              )}
+              {brandFilter && (
+                <button
+                  type="button"
+                  onClick={() => setBrandFilter('')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Merek Mobil: {brandFilter}</span>
+                  <X size={12} />
+                </button>
+              )}
+              {branchFilter && (
+                <button
+                  type="button"
+                  onClick={() => setBranchFilter('')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Cabang: {branchFilter}</span>
+                  <X size={12} />
+                </button>
+              )}
+              {customerTypeFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setCustomerTypeFilter('all')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Tipe: {customerTypeFilter === 'agen' ? 'Agen / Dealer' : 'Regular'}</span>
+                  <X size={12} />
+                </button>
+              )}
+              {warrantyFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setWarrantyFilter('all')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>
+                    Garansi:{' '}
+                    {warrantyFilter === 'valid'
+                      ? 'Valid'
+                      : warrantyFilter === 'expiring'
+                      ? 'Akan Habis (≤30h)'
+                      : 'Expired'}
+                  </span>
+                  <X size={12} />
+                </button>
+              )}
+              {warrantyMonthsFilter && (
+                <button
+                  type="button"
+                  onClick={() => setWarrantyMonthsFilter('')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Durasi Garansi: {warrantyMonthsFilter} bln</span>
+                  <X size={12} />
+                </button>
+              )}
+              {batteryBrandFilter && (
+                <button
+                  type="button"
+                  onClick={() => setBatteryBrandFilter('')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Merek Aki: {batteryBrandFilter}</span>
+                  <X size={12} />
+                </button>
+              )}
+              {batteryTypeFilter && (
+                <button
+                  type="button"
+                  onClick={() => setBatteryTypeFilter('')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Tipe Aki: {batteryTypeFilter}</span>
+                  <X size={12} />
+                </button>
+              )}
+              {tradeInFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setTradeInFilter('all')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Tukar Tambah: {tradeInFilter === 'yes' ? 'Ya' : 'Tidak'}</span>
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Table List */}
