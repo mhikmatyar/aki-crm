@@ -11,6 +11,7 @@ import Pagination from '@/components/ui/Pagination'
 import { createClient } from '@/lib/supabase/client'
 import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
 import { dedupeCaseInsensitive, matchesAgeFilter, matchesWarrantyFilter } from '@/lib/customer-search'
+import { mergeVehicleModelGroups, type VehicleBrandModelGroup } from '@/lib/vehicle-models'
 
 interface DashboardStats {
   totalCustomers: number
@@ -73,6 +74,14 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
   const [scheduleFilter, setScheduleFilter] = useState<'all' | 'due' | 'overdue'>('all')
   const [ageFilter, setAgeFilter] = useState<'all' | '<3' | '3-6' | '6-12' | '12-18' | '>18'>('all')
   const [brandFilter, setBrandFilter] = useState('')
+  const [modelFilter, setModelFilter] = useState('')
+  const [modelCatalog, setModelCatalog] = useState<{
+    groups: VehicleBrandModelGroup[]
+    customBrands: string[]
+  }>(() => {
+    const def = mergeVehicleModelGroups([])
+    return { groups: def.groups, customBrands: def.customBrands }
+  })
   const [branchFilter, setBranchFilter] = useState('')
   const [customerTypeFilter, setCustomerTypeFilter] = useState<'all' | 'agen' | 'regular'>('all')
   const [warrantyFilter, setWarrantyFilter] = useState<'all' | 'valid' | 'expiring' | 'expired'>('all')
@@ -94,6 +103,7 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     scheduleFilter,
     ageFilter,
     brandFilter,
+    modelFilter,
     branchFilter,
     customerTypeFilter,
     warrantyFilter,
@@ -132,6 +142,14 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
 
   useEffect(() => {
     fetchDashboardData()
+    fetch('/api/vehicle-models')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.groups)) {
+          setModelCatalog({ groups: data.groups, customBrands: data.customBrands || [] })
+        }
+      })
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -298,8 +316,14 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     const predefinedUpper = new Set(
       VEHICLE_BRAND_GROUPS.flatMap((g) => g.brands.map((b) => b.toUpperCase()))
     )
-    const allBrands = dedupeCaseInsensitive(reminders.map((r) => r.merekMobil), true)
+    const allBrands = dedupeCaseInsensitive(
+      [...reminders.map((r) => r.merekMobil), ...modelCatalog.customBrands],
+      true
+    )
     const customBrands = allBrands.filter((b) => !predefinedUpper.has(b.toUpperCase()))
+    const visibleModelGroups = brandFilter
+      ? modelCatalog.groups.filter((g) => g.brand.toUpperCase() === brandFilter.toUpperCase())
+      : modelCatalog.groups
     const branches = dedupeCaseInsensitive(reminders.map((r) => r.cabangRaw))
     const batteryBrands = dedupeCaseInsensitive(reminders.map((r) => r.merekAki), true)
     const batteryTypes = dedupeCaseInsensitive(reminders.map((r) => r.tipeAki), true)
@@ -307,12 +331,20 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
       new Set(reminders.map((r) => r.durasiGaransiBulan).filter((n) => n > 0))
     ).sort((a, b) => a - b)
 
-    return { customBrands, branches, batteryBrands, batteryTypes, warrantyMonthsList }
-  }, [reminders])
+    return {
+      customBrands,
+      visibleModelGroups,
+      branches,
+      batteryBrands,
+      batteryTypes,
+      warrantyMonthsList,
+    }
+  }, [reminders, modelCatalog, brandFilter])
 
   const activeAdvancedCount = [
     ageFilter !== 'all',
     brandFilter !== '',
+    modelFilter !== '',
     branchFilter !== '',
     customerTypeFilter !== 'all',
     warrantyFilter !== 'all',
@@ -336,6 +368,7 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     setScheduleFilter('all')
     setAgeFilter('all')
     setBrandFilter('')
+    setModelFilter('')
     setBranchFilter('')
     setCustomerTypeFilter('all')
     setWarrantyFilter('all')
@@ -343,6 +376,19 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     setBatteryBrandFilter('')
     setBatteryTypeFilter('')
     setTradeInFilter('all')
+  }
+
+  const handleDashboardBrandChange = (nextBrand: string) => {
+    setBrandFilter(nextBrand)
+    if (nextBrand && modelFilter) {
+      const nextGroup = modelCatalog.groups.find(
+        (g) => g.brand.toUpperCase() === nextBrand.toUpperCase()
+      )
+      const keepModel = nextGroup?.models.some(
+        (m) => m.toUpperCase() === modelFilter.toUpperCase()
+      )
+      if (!keepModel) setModelFilter('')
+    }
   }
 
   const nowForFilter = new Date()
@@ -371,6 +417,7 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     const matchesSchedule = scheduleFilter === 'all' || item.status === scheduleFilter
     const matchesAge = matchesAgeFilter(item.tanggalPembelian, ageFilter, nowForFilter)
     const matchesBrand = !brandFilter || item.merekMobil.trim().toLowerCase() === brandFilter.toLowerCase()
+    const matchesModel = !modelFilter || item.jenisMobil.toLowerCase().includes(modelFilter.toLowerCase())
     const matchesBranch = !branchFilter || item.cabangRaw.toLowerCase() === branchFilter.toLowerCase()
     const matchesCustomerType =
       customerTypeFilter === 'all' ||
@@ -400,6 +447,7 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
       matchesSchedule &&
       matchesAge &&
       matchesBrand &&
+      matchesModel &&
       matchesBranch &&
       matchesCustomerType &&
       matchesWarranty &&
@@ -623,9 +671,9 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
             </div>
           </div>
 
-          {/* Panel Filter Lanjutan (3x3) */}
+          {/* Panel Filter Lanjutan (2x5) */}
           {showAdvancedFilters && (
-            <div className="pt-3 border-t border-gray-200/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="pt-3 border-t border-gray-200/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Usia Pembelian</label>
                 <Select
@@ -646,7 +694,7 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
                 <label className="block text-xs font-medium text-gray-600 mb-1">Merek Kendaraan</label>
                 <Select
                   value={brandFilter}
-                  onChange={(e) => setBrandFilter(e.target.value)}
+                  onChange={(e) => handleDashboardBrandChange(e.target.value)}
                   className="w-full py-1.5 text-xs"
                 >
                   <option value="">Semua Merek</option>
@@ -668,6 +716,28 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
                       ))}
                     </optgroup>
                   )}
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Model / Jenis Kendaraan</label>
+                <Select
+                  value={modelFilter}
+                  onChange={(e) => setModelFilter(e.target.value)}
+                  className="w-full py-1.5 text-xs"
+                >
+                  <option value="">
+                    {brandFilter ? `Semua Model ${brandFilter}` : 'Semua Model'}
+                  </option>
+                  {filterOptions.visibleModelGroups.map((group) => (
+                    <optgroup key={group.brand} label={group.brand}>
+                      {group.models.map((model) => (
+                        <option key={`${group.brand}:${model}`} value={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
                 </Select>
               </div>
 
@@ -798,6 +868,16 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
                 >
                   <span>Merek Mobil: {brandFilter}</span>
+                  <X size={12} />
+                </button>
+              )}
+              {modelFilter && (
+                <button
+                  type="button"
+                  onClick={() => setModelFilter('')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>Model Mobil: {modelFilter}</span>
                   <X size={12} />
                 </button>
               )}

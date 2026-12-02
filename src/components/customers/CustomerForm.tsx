@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { customerHref } from '@/lib/customer-code'
-import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
+import { VehicleBrandModelFields } from '@/components/vehicle/VehicleBrandModelFields'
 
 interface CustomerFormProps {
   userId: string
@@ -29,6 +29,7 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
     detail_agen: '',
     plat_nomor: '',
     jenis_mobil: '',
+    custom_jenis_mobil: '',
     merek_mobil: '',
     custom_merek_mobil: '',
     merek_aki: '',
@@ -95,11 +96,18 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
           ? form.custom_merek_mobil.trim()
           : form.merek_mobil.trim()
 
+      const finalJenisMobil =
+        form.jenis_mobil === '__CUSTOM__'
+          ? form.custom_jenis_mobil.trim()
+          : form.jenis_mobil.trim()
+
       const vehicle = await postJson('/api/vehicles', {
         customer_id: customer.id,
         plat_nomor: form.plat_nomor.trim() || undefined,
-        jenis_mobil: form.jenis_mobil.trim(),
+        jenis_mobil: finalJenisMobil,
         merek_mobil: finalMerekMobil || undefined,
+        save_to_master:
+          form.merek_mobil === '__CUSTOM__' || form.jenis_mobil === '__CUSTOM__',
       })
 
       await postJson('/api/vehicle-purchases', {
@@ -231,60 +239,23 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
             />
           </div>
 
-          <div>
-            <label className={labelClass}>
-              Jenis Mobil <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              name="jenis_mobil"
-              value={form.jenis_mobil}
-              onChange={handleChange}
-              required
-              placeholder="Avanza 1.3 G 2019"
-              className={fieldClass}
-            />
-          </div>
-
-          <div>
-            <label className={labelClass}>
-              Merek Kendaraan / Mobil <span className="text-red-500">*</span>
-            </label>
-            <select
-              name="merek_mobil"
-              value={form.merek_mobil}
-              onChange={handleChange}
-              required
-              className={fieldClass}
-            >
-              <option value="">-- Pilih Merek --</option>
-              {VEHICLE_BRAND_GROUPS.map((group) => (
-                <optgroup key={group.group} label={group.group}>
-                  {group.brands.map((brand) => (
-                    <option key={brand} value={brand}>
-                      {brand}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              <option value="__CUSTOM__">➕ Input Merek Sendiri (Manual)...</option>
-            </select>
-
-            {form.merek_mobil === '__CUSTOM__' && (
-              <div className="mt-2.5">
-                <input
-                  type="text"
-                  name="custom_merek_mobil"
-                  value={form.custom_merek_mobil}
-                  onChange={handleChange}
-                  required
-                  placeholder="Ketik nama merek kendaraan di sini..."
-                  className={fieldClass}
-                  autoFocus
-                />
-              </div>
-            )}
-          </div>
+          <VehicleBrandModelFields
+            brandValue={form.merek_mobil}
+            customBrandValue={form.custom_merek_mobil}
+            modelValue={form.jenis_mobil}
+            customModelValue={form.custom_jenis_mobil}
+            onBrandChange={(val) => setForm((prev) => ({ ...prev, merek_mobil: val }))}
+            onCustomBrandChange={(val) =>
+              setForm((prev) => ({ ...prev, custom_merek_mobil: val }))
+            }
+            onModelChange={(val) => setForm((prev) => ({ ...prev, jenis_mobil: val }))}
+            onCustomModelChange={(val) =>
+              setForm((prev) => ({ ...prev, custom_jenis_mobil: val }))
+            }
+            disabled={loading}
+            fieldClassName={fieldClass}
+            labelClassName={labelClass}
+          />
         </div>
       </section>
 

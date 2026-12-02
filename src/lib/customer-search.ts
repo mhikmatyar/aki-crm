@@ -1,12 +1,15 @@
 import { addDays, addMonths, isValid, parseISO, startOfDay, subMonths } from 'date-fns'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
+import { type VehicleBrandModelGroup } from '@/lib/vehicle-models'
+import { fetchVehicleModelCatalog } from '@/lib/vehicle-models-server'
 
 export interface CustomerFilterParams {
   search: string
   age: string
   sort: string
   brand: string
+  model: string
   branch: string
   customerType: string
   warranty: string
@@ -18,6 +21,7 @@ export interface CustomerFilterParams {
 
 export interface CustomerFilterOptions {
   customBrands: string[]
+  modelGroups: VehicleBrandModelGroup[]
   branches: string[]
   batteryBrands: string[]
   batteryTypes: string[]
@@ -45,6 +49,7 @@ export function parseCustomerFilterParams(
     age: get('age') || 'all',
     sort: get('sort') || 'newest',
     brand: get('brand'),
+    model: get('model'),
     branch: get('branch'),
     customerType: get('customerType') || 'all',
     warranty: get('warranty') || 'all',
@@ -58,6 +63,7 @@ export function parseCustomerFilterParams(
 export function hasAdvancedFilters(filters: CustomerFilterParams): boolean {
   return Boolean(
     filters.brand ||
+      filters.model ||
       filters.branch ||
       (filters.customerType && filters.customerType !== 'all') ||
       (filters.warranty && filters.warranty !== 'all') ||
@@ -80,6 +86,7 @@ export function countActiveAdvancedFilters(filters: CustomerFilterParams): numbe
   let count = 0
   if (filters.age && filters.age !== 'all') count++
   if (filters.brand) count++
+  if (filters.model) count++
   if (filters.branch) count++
   if (filters.customerType && filters.customerType !== 'all') count++
   if (filters.warranty && filters.warranty !== 'all') count++
@@ -101,6 +108,7 @@ export function buildCustomerFilterQueryString(
   if (merged.age && merged.age !== 'all') params.set('age', merged.age)
   if (merged.sort && merged.sort !== 'newest') params.set('sort', merged.sort)
   if (merged.brand) params.set('brand', merged.brand)
+  if (merged.model) params.set('model', merged.model)
   if (merged.branch) params.set('branch', merged.branch)
   if (merged.customerType && merged.customerType !== 'all') {
     params.set('customerType', merged.customerType)
@@ -157,7 +165,7 @@ async function fetchPaginatedRows<T>(
 export async function getCustomerFilterOptions(
   supabase: SupabaseClient
 ): Promise<CustomerFilterOptions> {
-  const [vehicleRows, purchaseRows] = await Promise.all([
+  const [vehicleRows, purchaseRows, modelCatalog] = await Promise.all([
     fetchPaginatedRows<{ merek_mobil: string | null }>((from, to) =>
       supabase.from('vehicles').select('merek_mobil').range(from, to)
     ),
@@ -172,10 +180,11 @@ export async function getCustomerFilterOptions(
         .select('lokasi_cabang, merek_aki, tipe_aki, durasi_garansi_bulan')
         .range(from, to)
     ),
+    fetchVehicleModelCatalog(supabase),
   ])
 
   const allBrands = dedupeCaseInsensitive(
-    vehicleRows.map((v) => v.merek_mobil),
+    [...vehicleRows.map((v) => v.merek_mobil), ...modelCatalog.customBrands],
     true
   )
   const customBrands = allBrands.filter((b) => !PREDEFINED_BRAND_UPPER.has(b.toUpperCase()))
@@ -199,6 +208,7 @@ export async function getCustomerFilterOptions(
 
   return {
     customBrands,
+    modelGroups: modelCatalog.groups,
     branches,
     batteryBrands,
     batteryTypes,
@@ -235,7 +245,7 @@ export function matchesWarrantyFilter(
 }
 
 export function purchaseMatchesFilters(
-  vehicle: { merek_mobil?: string | null } | null | undefined,
+  vehicle: { merek_mobil?: string | null; jenis_mobil?: string | null } | null | undefined,
   purchase: {
     lokasi_cabang?: string | null
     merek_aki?: string | null
@@ -248,12 +258,16 @@ export function purchaseMatchesFilters(
   now = new Date()
 ): boolean {
   const brandNorm = filters.brand.toLowerCase()
+  const modelNorm = filters.model.toLowerCase()
   const branchNorm = filters.branch.toLowerCase()
   const batteryBrandNorm = filters.batteryBrand.toLowerCase()
   const batteryTypeNorm = filters.batteryType.toLowerCase()
   const warrantyMonthsNum = filters.warrantyMonths ? parseInt(filters.warrantyMonths, 10) : null
 
   if (brandNorm && cleanStr(vehicle?.merek_mobil).toLowerCase() !== brandNorm) {
+    return false
+  }
+  if (modelNorm && !cleanStr(vehicle?.jenis_mobil).toLowerCase().includes(modelNorm)) {
     return false
   }
   if (branchNorm && cleanStr(purchase.lokasi_cabang).toLowerCase() !== branchNorm) {
@@ -357,14 +371,17 @@ function customerMatchesFiltersJS(
   if (filters.customerType === 'agen' && cust.is_agen !== true) return false
   if (filters.customerType === 'regular' && Boolean(cust.is_agen) !== false) return false
 
-  // 4. Vehicle brand (without purchase filters)
+  // 4. Vehicle brand & model (without purchase filters)
   const brandNorm = filters.brand.toLowerCase()
+  const modelNorm = filters.model.toLowerCase()
   const vehicles = cust.vehicles || []
-  if (brandNorm) {
-    const hasBrand = vehicles.some(
-      (v: any) => cleanStr(v.merek_mobil).toLowerCase() === brandNorm
-    )
-    if (!hasBrand) return false
+  if (brandNorm || modelNorm) {
+    const hasVehicleMatch = vehicles.some((v: any) => {
+      const okBrand = !brandNorm || cleanStr(v.merek_mobil).toLowerCase() === brandNorm
+      const okModel = !modelNorm || cleanStr(v.jenis_mobil).toLowerCase().includes(modelNorm)
+      return okBrand && okModel
+    })
+    if (!hasVehicleMatch) return false
   }
 
   // 5. Purchase-level filters
@@ -448,20 +465,17 @@ async function fetchAllCustomersNested(supabase: SupabaseClient): Promise<any[]>
   )
 }
 
-export async function searchCustomersPaged(
-  supabase: SupabaseClient,
+function buildRpcSearchParams(
   filters: CustomerFilterParams,
-  page: number,
-  pageSize = 20
-): Promise<{ customers: any[]; totalCount: number; error: string | null }> {
-  const offset = (page - 1) * pageSize
-  const useAdvancedRpc = hasAdvancedFilters(filters)
-
+  limit: number,
+  offset: number,
+  useAdvancedRpc: boolean
+): Record<string, any> {
   const rpcParams: Record<string, any> = {
     p_search: filters.search || null,
     p_age: filters.age || 'all',
     p_sort: filters.sort || 'newest',
-    p_limit: pageSize,
+    p_limit: limit,
     p_offset: offset,
   }
 
@@ -476,7 +490,24 @@ export async function searchCustomersPaged(
     rpcParams.p_battery_brand = filters.batteryBrand || null
     rpcParams.p_battery_type = filters.batteryType || null
     rpcParams.p_trade_in = filters.tradeIn || 'all'
+    // Hanya kirim p_model jika diisi, agar tetap kompatibel dengan migration 010 maupun 011
+    if (filters.model) {
+      rpcParams.p_model = filters.model
+    }
   }
+
+  return rpcParams
+}
+
+export async function searchCustomersPaged(
+  supabase: SupabaseClient,
+  filters: CustomerFilterParams,
+  page: number,
+  pageSize = 20
+): Promise<{ customers: any[]; totalCount: number; error: string | null }> {
+  const offset = (page - 1) * pageSize
+  const useAdvancedRpc = hasAdvancedFilters(filters)
+  const rpcParams = buildRpcSearchParams(filters, pageSize, offset, useAdvancedRpc)
 
   const { data: pageResult, error: searchError } = await supabase.rpc(
     'search_customer_page',
@@ -490,7 +521,7 @@ export async function searchCustomersPaged(
     return { customers, totalCount, error: null }
   }
 
-  // Fallback jika migration 010 belum dijalankan di Supabase namun filter lanjutan dipakai
+  // Fallback jika migration 010/011 belum dijalankan di Supabase namun filter lanjutan dipakai
   const isMissingRpcSignature =
     useAdvancedRpc &&
     (searchError.code === 'PGRST202' ||
@@ -530,26 +561,7 @@ export async function fetchAllFilteredCustomers(
   let offset = 0
 
   while (true) {
-    const rpcParams: Record<string, any> = {
-      p_search: filters.search || null,
-      p_age: filters.age || 'all',
-      p_sort: filters.sort || 'newest',
-      p_limit: batchLimit,
-      p_offset: offset,
-    }
-
-    if (useAdvancedRpc) {
-      rpcParams.p_brand = filters.brand || null
-      rpcParams.p_branch = filters.branch || null
-      rpcParams.p_customer_type = filters.customerType || 'all'
-      rpcParams.p_warranty = filters.warranty || 'all'
-      rpcParams.p_warranty_months = filters.warrantyMonths
-        ? parseInt(filters.warrantyMonths, 10) || null
-        : null
-      rpcParams.p_battery_brand = filters.batteryBrand || null
-      rpcParams.p_battery_type = filters.batteryType || null
-      rpcParams.p_trade_in = filters.tradeIn || 'all'
-    }
+    const rpcParams = buildRpcSearchParams(filters, batchLimit, offset, useAdvancedRpc)
 
     const { data: pageResult, error: searchError } = await supabase.rpc(
       'search_customer_page',

@@ -191,6 +191,7 @@ export interface VehicleFormData {
   plat_nomor?: string
   jenis_mobil: string
   merek_mobil?: string
+  save_to_master?: boolean
 }
 
 export interface VehiclePurchaseFormData {

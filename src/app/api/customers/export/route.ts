@@ -62,6 +62,7 @@ export async function GET(request: Request) {
         (filters.tradeIn && filters.tradeIn !== 'all')
     )
     const brandNorm = filters.brand.toLowerCase()
+    const modelNorm = filters.model.toLowerCase()
     const now = new Date()
 
     // 3. Flatten data into spreadsheet rows (1 row per matching purchase, or 1 row per vehicle/customer if no purchase)
@@ -93,6 +94,9 @@ export async function GET(request: Request) {
 
       vehicles.forEach((vehicle: any) => {
         if (brandNorm && String(vehicle.merek_mobil || '').trim().toLowerCase() !== brandNorm) {
+          return
+        }
+        if (modelNorm && !String(vehicle.jenis_mobil || '').trim().toLowerCase().includes(modelNorm)) {
           return
         }
 
@@ -151,7 +155,7 @@ export async function GET(request: Request) {
       })
 
       // If customer has no matching vehicles/purchases (only include when no vehicle/purchase filter is active)
-      if (!hasMatchedRows && vehicles.length === 0 && !brandNorm && !hasPurchaseFilter) {
+      if (!hasMatchedRows && vehicles.length === 0 && !brandNorm && !modelNorm && !hasPurchaseFilter) {
         rows.push({
           kodeCustomer: cust.kode_customer || '-',
           nama: cust.nama,

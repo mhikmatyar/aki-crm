@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import type { VehicleFormData } from '@/lib/types'
+import { ensureVehicleModelInMaster } from '@/lib/vehicle-models-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -105,6 +106,10 @@ export async function PATCH(
         { error: 'Failed to update vehicle' },
         { status: 500 }
       )
+    }
+
+    if ((body as any).save_to_master && data) {
+      await ensureVehicleModelInMaster(supabase, data.merek_mobil, data.jenis_mobil)
     }
     
     return NextResponse.json(data)

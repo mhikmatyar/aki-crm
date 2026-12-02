@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Search, SlidersHorizontal, X, ChevronDown, ChevronUp } from 'lucide-react'
@@ -59,12 +59,33 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
     }
   }, [activeFilterCount])
 
+  const visibleModelGroups = useMemo(() => {
+    if (!filters.brand) return options.modelGroups
+    return options.modelGroups.filter(
+      (g) => g.brand.toUpperCase() === filters.brand.toUpperCase()
+    )
+  }, [options.modelGroups, filters.brand])
+
   const navigateWith = (overrides: Partial<CustomerFilterParams>) => {
     const qs = buildCustomerFilterQueryString(
       { ...filters, search: searchInput.trim() },
       { ...overrides, page: 1 }
     )
     router.push(qs ? `/customers?${qs}` : '/customers')
+  }
+
+  const handleBrandChange = (nextBrand: string) => {
+    if (nextBrand && filters.model) {
+      const nextGroup = options.modelGroups.find(
+        (g) => g.brand.toUpperCase() === nextBrand.toUpperCase()
+      )
+      const keepModel = nextGroup?.models.some(
+        (m) => m.toUpperCase() === filters.model.toUpperCase()
+      )
+      navigateWith({ brand: nextBrand, model: keepModel ? filters.model : '' })
+      return
+    }
+    navigateWith({ brand: nextBrand })
   }
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -85,6 +106,7 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
     })
   }
   if (filters.brand) activeChips.push({ key: 'brand', label: `Merek Mobil: ${filters.brand}`, resetValue: '' })
+  if (filters.model) activeChips.push({ key: 'model', label: `Model Mobil: ${filters.model}`, resetValue: '' })
   if (filters.branch) activeChips.push({ key: 'branch', label: `Cabang: ${filters.branch}`, resetValue: '' })
   if (filters.customerType !== 'all') {
     activeChips.push({
@@ -198,7 +220,7 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
 
       {/* Panel Filter */}
       {showAdvanced && (
-        <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label htmlFor="filter-age" className={filterLabelClass}>
               Usia Pembelian
@@ -224,7 +246,7 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
             <select
               id="filter-brand"
               value={filters.brand}
-              onChange={(e) => navigateWith({ brand: e.target.value })}
+              onChange={(e) => handleBrandChange(e.target.value)}
               className={selectClass}
             >
               <option value="">Semua Merek</option>
@@ -246,6 +268,31 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
                   ))}
                 </optgroup>
               )}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-model" className={filterLabelClass}>
+              Model / Jenis Kendaraan
+            </label>
+            <select
+              id="filter-model"
+              value={filters.model}
+              onChange={(e) => navigateWith({ model: e.target.value })}
+              className={selectClass}
+            >
+              <option value="">
+                {filters.brand ? `Semua Model ${filters.brand}` : 'Semua Model'}
+              </option>
+              {visibleModelGroups.map((group) => (
+                <optgroup key={group.brand} label={group.brand}>
+                  {group.models.map((model) => (
+                    <option key={`${group.brand}:${model}`} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
             </select>
           </div>
 
