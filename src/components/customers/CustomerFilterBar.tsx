@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Search, SlidersHorizontal, X, ChevronDown, ChevronUp } from 'lucide-react'
 import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
+import { SearchableSelect, type SearchableSelectGroup } from '@/components/ui/searchable-select'
 import {
   buildCustomerFilterQueryString,
   countActiveAdvancedFilters,
@@ -59,12 +60,25 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
     }
   }, [activeFilterCount])
 
-  const visibleModelGroups = useMemo(() => {
-    if (!filters.brand) return options.modelGroups
-    return options.modelGroups.filter(
-      (g) => g.brand.toUpperCase() === filters.brand.toUpperCase()
-    )
+  const visibleModelGroups = useMemo<SearchableSelectGroup[]>(() => {
+    const groups = !filters.brand
+      ? options.modelGroups
+      : options.modelGroups.filter(
+          (g) => g.brand.toUpperCase() === filters.brand.toUpperCase()
+        )
+    return groups.map((g) => ({ label: g.brand, options: g.models }))
   }, [options.modelGroups, filters.brand])
+
+  const brandGroups = useMemo<SearchableSelectGroup[]>(() => {
+    const groups: SearchableSelectGroup[] = VEHICLE_BRAND_GROUPS.map((g) => ({
+      label: g.group,
+      options: [...g.brands],
+    }))
+    if (options.customBrands.length > 0) {
+      groups.push({ label: 'Merek Custom Lainnya', options: options.customBrands })
+    }
+    return groups
+  }, [options.customBrands])
 
   const navigateWith = (overrides: Partial<CustomerFilterParams>) => {
     const qs = buildCustomerFilterQueryString(
@@ -243,57 +257,32 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
             <label htmlFor="filter-brand" className={filterLabelClass}>
               Merek Kendaraan
             </label>
-            <select
+            <SearchableSelect
               id="filter-brand"
               value={filters.brand}
-              onChange={(e) => handleBrandChange(e.target.value)}
-              className={selectClass}
-            >
-              <option value="">Semua Merek</option>
-              {VEHICLE_BRAND_GROUPS.map((group) => (
-                <optgroup key={group.group} label={group.group}>
-                  {group.brands.map((brand) => (
-                    <option key={brand} value={brand}>
-                      {brand}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              {options.customBrands.length > 0 && (
-                <optgroup label="Merek Custom Lainnya">
-                  {options.customBrands.map((brand) => (
-                    <option key={brand} value={brand}>
-                      {brand}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+              onChange={handleBrandChange}
+              groups={brandGroups}
+              placeholder="Semua Merek"
+              emptyOptionLabel="Semua Merek"
+              searchPlaceholder="Cari merek..."
+              clearable
+            />
           </div>
 
           <div>
             <label htmlFor="filter-model" className={filterLabelClass}>
               Model / Jenis Kendaraan
             </label>
-            <select
+            <SearchableSelect
               id="filter-model"
               value={filters.model}
-              onChange={(e) => navigateWith({ model: e.target.value })}
-              className={selectClass}
-            >
-              <option value="">
-                {filters.brand ? `Semua Model ${filters.brand}` : 'Semua Model'}
-              </option>
-              {visibleModelGroups.map((group) => (
-                <optgroup key={group.brand} label={group.brand}>
-                  {group.models.map((model) => (
-                    <option key={`${group.brand}:${model}`} value={model}>
-                      {model}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+              onChange={(val) => navigateWith({ model: val })}
+              groups={visibleModelGroups}
+              placeholder={filters.brand ? `Semua Model ${filters.brand}` : 'Semua Model'}
+              emptyOptionLabel={filters.brand ? `Semua Model ${filters.brand}` : 'Semua Model'}
+              searchPlaceholder="Cari model (cth: Avanza, Xpander)..."
+              clearable
+            />
           </div>
 
           <div>
@@ -371,38 +360,32 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
             <label htmlFor="filter-battery-brand" className={filterLabelClass}>
               Merek Aki
             </label>
-            <select
+            <SearchableSelect
               id="filter-battery-brand"
               value={filters.batteryBrand}
-              onChange={(e) => navigateWith({ batteryBrand: e.target.value })}
-              className={selectClass}
-            >
-              <option value="">Semua Merek Aki</option>
-              {options.batteryBrands.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => navigateWith({ batteryBrand: val })}
+              options={options.batteryBrands}
+              placeholder="Semua Merek Aki"
+              emptyOptionLabel="Semua Merek Aki"
+              searchPlaceholder="Cari merek aki..."
+              clearable
+            />
           </div>
 
           <div>
             <label htmlFor="filter-battery-type" className={filterLabelClass}>
               Tipe Aki
             </label>
-            <select
+            <SearchableSelect
               id="filter-battery-type"
               value={filters.batteryType}
-              onChange={(e) => navigateWith({ batteryType: e.target.value })}
-              className={selectClass}
-            >
-              <option value="">Semua Tipe Aki</option>
-              {options.batteryTypes.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => navigateWith({ batteryType: val })}
+              options={options.batteryTypes}
+              placeholder="Semua Tipe Aki"
+              emptyOptionLabel="Semua Tipe Aki"
+              searchPlaceholder="Cari tipe aki..."
+              clearable
+            />
           </div>
 
           <div>

@@ -12,6 +12,7 @@ import { createClient } from '@/lib/supabase/client'
 import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
 import { dedupeCaseInsensitive, matchesAgeFilter, matchesWarrantyFilter } from '@/lib/customer-search'
 import { mergeVehicleModelGroups, type VehicleBrandModelGroup } from '@/lib/vehicle-models'
+import { SearchableSelect, type SearchableSelectGroup } from '@/components/ui/searchable-select'
 
 interface DashboardStats {
   totalCustomers: number
@@ -321,9 +322,18 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
       true
     )
     const customBrands = allBrands.filter((b) => !predefinedUpper.has(b.toUpperCase()))
-    const visibleModelGroups = brandFilter
-      ? modelCatalog.groups.filter((g) => g.brand.toUpperCase() === brandFilter.toUpperCase())
-      : modelCatalog.groups
+    const brandGroups: SearchableSelectGroup[] = VEHICLE_BRAND_GROUPS.map((g) => ({
+      label: g.group,
+      options: [...g.brands],
+    }))
+    if (customBrands.length > 0) {
+      brandGroups.push({ label: 'Merek Custom Lainnya', options: customBrands })
+    }
+    const visibleModelGroups: SearchableSelectGroup[] = (
+      brandFilter
+        ? modelCatalog.groups.filter((g) => g.brand.toUpperCase() === brandFilter.toUpperCase())
+        : modelCatalog.groups
+    ).map((g) => ({ label: g.brand, options: g.models }))
     const branches = dedupeCaseInsensitive(reminders.map((r) => r.cabangRaw))
     const batteryBrands = dedupeCaseInsensitive(reminders.map((r) => r.merekAki), true)
     const batteryTypes = dedupeCaseInsensitive(reminders.map((r) => r.tipeAki), true)
@@ -333,6 +343,7 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
 
     return {
       customBrands,
+      brandGroups,
       visibleModelGroups,
       branches,
       batteryBrands,
@@ -580,9 +591,9 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
       </div>
 
       {/* Main List Workspace */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
         {/* Filter Toolbar */}
-        <div className="p-4 border-b border-gray-100 space-y-3 bg-gray-50/50">
+        <div className="p-4 border-b border-gray-100 space-y-3 bg-gray-50/50 rounded-t-xl">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex-1 max-w-md">
               <input
@@ -692,53 +703,30 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
 
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Merek Kendaraan</label>
-                <Select
+                <SearchableSelect
+                  size="sm"
                   value={brandFilter}
-                  onChange={(e) => handleDashboardBrandChange(e.target.value)}
-                  className="w-full py-1.5 text-xs"
-                >
-                  <option value="">Semua Merek</option>
-                  {VEHICLE_BRAND_GROUPS.map((group) => (
-                    <optgroup key={group.group} label={group.group}>
-                      {group.brands.map((brand) => (
-                        <option key={brand} value={brand}>
-                          {brand}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                  {filterOptions.customBrands.length > 0 && (
-                    <optgroup label="Merek Custom Lainnya">
-                      {filterOptions.customBrands.map((brand) => (
-                        <option key={brand} value={brand}>
-                          {brand}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </Select>
+                  onChange={handleDashboardBrandChange}
+                  groups={filterOptions.brandGroups}
+                  placeholder="Semua Merek"
+                  emptyOptionLabel="Semua Merek"
+                  searchPlaceholder="Cari merek..."
+                  clearable
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Model / Jenis Kendaraan</label>
-                <Select
+                <SearchableSelect
+                  size="sm"
                   value={modelFilter}
-                  onChange={(e) => setModelFilter(e.target.value)}
-                  className="w-full py-1.5 text-xs"
-                >
-                  <option value="">
-                    {brandFilter ? `Semua Model ${brandFilter}` : 'Semua Model'}
-                  </option>
-                  {filterOptions.visibleModelGroups.map((group) => (
-                    <optgroup key={group.brand} label={group.brand}>
-                      {group.models.map((model) => (
-                        <option key={`${group.brand}:${model}`} value={model}>
-                          {model}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </Select>
+                  onChange={setModelFilter}
+                  groups={filterOptions.visibleModelGroups}
+                  placeholder={brandFilter ? `Semua Model ${brandFilter}` : 'Semua Model'}
+                  emptyOptionLabel={brandFilter ? `Semua Model ${brandFilter}` : 'Semua Model'}
+                  searchPlaceholder="Cari model..."
+                  clearable
+                />
               </div>
 
               <div>
@@ -802,34 +790,30 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
 
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Merek Aki</label>
-                <Select
+                <SearchableSelect
+                  size="sm"
                   value={batteryBrandFilter}
-                  onChange={(e) => setBatteryBrandFilter(e.target.value)}
-                  className="w-full py-1.5 text-xs"
-                >
-                  <option value="">Semua Merek Aki</option>
-                  {filterOptions.batteryBrands.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={setBatteryBrandFilter}
+                  options={filterOptions.batteryBrands}
+                  placeholder="Semua Merek Aki"
+                  emptyOptionLabel="Semua Merek Aki"
+                  searchPlaceholder="Cari merek aki..."
+                  clearable
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Tipe Aki</label>
-                <Select
+                <SearchableSelect
+                  size="sm"
                   value={batteryTypeFilter}
-                  onChange={(e) => setBatteryTypeFilter(e.target.value)}
-                  className="w-full py-1.5 text-xs"
-                >
-                  <option value="">Semua Tipe Aki</option>
-                  {filterOptions.batteryTypes.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={setBatteryTypeFilter}
+                  options={filterOptions.batteryTypes}
+                  placeholder="Semua Tipe Aki"
+                  emptyOptionLabel="Semua Tipe Aki"
+                  searchPlaceholder="Cari tipe aki..."
+                  clearable
+                />
               </div>
 
               <div>

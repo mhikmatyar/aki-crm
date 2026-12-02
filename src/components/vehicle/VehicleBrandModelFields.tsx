@@ -7,6 +7,7 @@ import {
   mergeVehicleModelGroups,
   type VehicleBrandModelGroup,
 } from '@/lib/vehicle-models'
+import { SearchableSelect, type SearchableSelectGroup } from '@/components/ui/searchable-select'
 
 interface VehicleBrandModelFieldsProps {
   brandValue: string
@@ -60,6 +61,20 @@ export function VehicleBrandModelFields({
     }
   }, [])
 
+  const brandSelectGroups = useMemo<SearchableSelectGroup[]>(() => {
+    const groups: SearchableSelectGroup[] = VEHICLE_BRAND_GROUPS.map((g) => ({
+      label: g.group,
+      options: [...g.brands],
+    }))
+    if (catalog.customBrands.length > 0) {
+      groups.push({
+        label: 'Merek Custom Lainnya',
+        options: catalog.customBrands,
+      })
+    }
+    return groups
+  }, [catalog.customBrands])
+
   const effectiveBrand = useMemo(() => {
     if (brandValue === '__CUSTOM__') {
       return canonicalizeBrand(customBrandValue)
@@ -67,24 +82,35 @@ export function VehicleBrandModelFields({
     return brandValue
   }, [brandValue, customBrandValue])
 
-  const selectedBrandModels = useMemo(() => {
-    if (!effectiveBrand) return []
-    const group = catalog.groups.find(
-      (g) => g.brand.toUpperCase() === effectiveBrand.toUpperCase()
-    )
-    return group?.models || []
-  }, [catalog.groups, effectiveBrand])
-
-  const otherGroups = useMemo(() => {
-    if (!effectiveBrand) return catalog.groups
-    return catalog.groups.filter(
-      (g) => g.brand.toUpperCase() !== effectiveBrand.toUpperCase()
-    )
+  const modelSelectGroups = useMemo<SearchableSelectGroup[]>(() => {
+    const groups: SearchableSelectGroup[] = []
+    if (effectiveBrand) {
+      const matched = catalog.groups.find(
+        (g) => g.brand.toUpperCase() === effectiveBrand.toUpperCase()
+      )
+      if (matched && matched.models.length > 0) {
+        groups.push({
+          label: `Model ${effectiveBrand}`,
+          options: matched.models,
+        })
+      }
+      for (const g of catalog.groups) {
+        if (g.brand.toUpperCase() !== effectiveBrand.toUpperCase() && g.models.length > 0) {
+          groups.push({ label: g.brand, options: g.models })
+        }
+      }
+    } else {
+      for (const g of catalog.groups) {
+        if (g.models.length > 0) {
+          groups.push({ label: g.brand, options: g.models })
+        }
+      }
+    }
+    return groups
   }, [catalog.groups, effectiveBrand])
 
   const handleBrandSelect = (nextBrand: string) => {
     onBrandChange(nextBrand)
-    // Reset dropdown-selected model if it belongs to a different brand
     if (nextBrand && nextBrand !== '__CUSTOM__' && modelValue && modelValue !== '__CUSTOM__') {
       const nextGroup = catalog.groups.find(
         (g) => g.brand.toUpperCase() === nextBrand.toUpperCase()
@@ -104,35 +130,21 @@ export function VehicleBrandModelFields({
         <label htmlFor="merek_mobil_select" className={labelClassName}>
           Merek Kendaraan / Mobil <span className="text-red-500">*</span>
         </label>
-        <select
+        <SearchableSelect
           id="merek_mobil_select"
           value={brandValue}
-          onChange={(e) => handleBrandSelect(e.target.value)}
+          onChange={handleBrandSelect}
+          groups={brandSelectGroups}
+          placeholder="-- Pilih Merek --"
+          searchPlaceholder="Cari merek kendaraan..."
+          customOptionValue="__CUSTOM__"
+          customOptionLabel="➕ Input Merek Sendiri (Manual)..."
+          onSelectCustom={(typed) => {
+            onBrandChange('__CUSTOM__')
+            if (typed) onCustomBrandChange(typed)
+          }}
           disabled={disabled}
-          required
-          className={fieldClassName}
-        >
-          <option value="">-- Pilih Merek --</option>
-          {VEHICLE_BRAND_GROUPS.map((group) => (
-            <optgroup key={group.group} label={group.group}>
-              {group.brands.map((brand) => (
-                <option key={brand} value={brand}>
-                  {brand}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-          {catalog.customBrands.length > 0 && (
-            <optgroup label="Merek Custom Lainnya">
-              {catalog.customBrands.map((brand) => (
-                <option key={brand} value={brand}>
-                  {brand}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          <option value="__CUSTOM__">➕ Input Merek Sendiri (Manual)...</option>
-        </select>
+        />
 
         {brandValue === '__CUSTOM__' && (
           <div className="mt-2.5">
@@ -154,40 +166,23 @@ export function VehicleBrandModelFields({
         <label htmlFor="jenis_mobil_select" className={labelClassName}>
           Jenis / Model Mobil <span className="text-red-500">*</span>
         </label>
-        <select
+        <SearchableSelect
           id="jenis_mobil_select"
           value={modelValue}
-          onChange={(e) => onModelChange(e.target.value)}
+          onChange={onModelChange}
+          groups={modelSelectGroups}
+          placeholder={
+            effectiveBrand ? `-- Pilih Model ${effectiveBrand} --` : '-- Pilih Model Kendaraan --'
+          }
+          searchPlaceholder="Cari model mobil (cth: Avanza, Xpander)..."
+          customOptionValue="__CUSTOM__"
+          customOptionLabel="➕ Input Model Sendiri (Manual)..."
+          onSelectCustom={(typed) => {
+            onModelChange('__CUSTOM__')
+            if (typed) onCustomModelChange(typed)
+          }}
           disabled={disabled}
-          required
-          className={fieldClassName}
-        >
-          <option value="">
-            {effectiveBrand ? `-- Pilih Model ${effectiveBrand} --` : '-- Pilih Model Kendaraan --'}
-          </option>
-
-          {selectedBrandModels.length > 0 && (
-            <optgroup label={`Model ${effectiveBrand}`}>
-              {selectedBrandModels.map((model) => (
-                <option key={`${effectiveBrand}:${model}`} value={model}>
-                  {model}
-                </option>
-              ))}
-            </optgroup>
-          )}
-
-          {otherGroups.map((group) => (
-            <optgroup key={group.brand} label={group.brand}>
-              {group.models.map((model) => (
-                <option key={`${group.brand}:${model}`} value={model}>
-                  {model}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-
-          <option value="__CUSTOM__">➕ Input Model Sendiri (Manual)...</option>
-        </select>
+        />
 
         {modelValue === '__CUSTOM__' && (
           <div className="mt-2.5">
@@ -207,4 +202,3 @@ export function VehicleBrandModelFields({
     </>
   )
 }
-

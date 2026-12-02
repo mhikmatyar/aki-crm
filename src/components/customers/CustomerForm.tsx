@@ -83,14 +83,6 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
     setError(null)
 
     try {
-      const customer = await postJson('/api/customer-profiles', {
-        nama: form.nama.trim(),
-        nomor_telp: form.nomor_telp.trim(),
-        catatan_umum: form.catatan_umum.trim() || undefined,
-        is_agen: form.is_agen,
-        detail_agen: form.is_agen ? form.detail_agen.trim() || undefined : undefined,
-      })
-
       const finalMerekMobil =
         form.merek_mobil === '__CUSTOM__'
           ? form.custom_merek_mobil.trim()
@@ -100,6 +92,21 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
         form.jenis_mobil === '__CUSTOM__'
           ? form.custom_jenis_mobil.trim()
           : form.jenis_mobil.trim()
+
+      if (!finalMerekMobil) {
+        throw new Error('Merek kendaraan / mobil harus dipilih atau diisi.')
+      }
+      if (!finalJenisMobil) {
+        throw new Error('Jenis / model mobil harus dipilih atau diisi.')
+      }
+
+      const customer = await postJson('/api/customer-profiles', {
+        nama: form.nama.trim(),
+        nomor_telp: form.nomor_telp.trim(),
+        catatan_umum: form.catatan_umum.trim() || undefined,
+        is_agen: form.is_agen,
+        detail_agen: form.is_agen ? form.detail_agen.trim() || undefined : undefined,
+      })
 
       const vehicle = await postJson('/api/vehicles', {
         customer_id: customer.id,
