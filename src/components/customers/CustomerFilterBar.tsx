@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
-import { Search, SlidersHorizontal, X, ChevronDown, ChevronUp } from 'lucide-react'
+import { Search, SlidersHorizontal, X, ChevronDown, ChevronUp, Check } from 'lucide-react'
 import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { SearchableSelect, type SearchableSelectGroup } from '@/components/ui/searchable-select'
 import {
   buildCustomerFilterQueryString,
@@ -21,38 +21,143 @@ import {
 interface CustomerFilterBarProps {
   filters: CustomerFilterParams
   options: CustomerFilterOptions
+  /** Jumlah customer sesuai filter aktif (ditampilkan di baris hasil). */
+  resultCount: number
 }
 
-const AGE_FILTERS = [
-  { value: 'all', label: 'Semua Usia' },
-  { value: '<3', label: 'Kurang dari 3 bulan (<3 bln)' },
-  { value: '3-6', label: '3 - 6 bulan' },
-  { value: '6-12', label: '6 - 12 bulan' },
-  { value: '12-18', label: '12 - 18 bulan' },
-  { value: '>18', label: 'Lebih dari 18 bulan (>18 bln)' },
+// "Terakhir Beli" = sudah berapa lama sejak pembelian terakhir customer (param `age`)
+const LAST_PURCHASE_OPTIONS = [
+  { value: 'all', label: 'Kapan saja' },
+  { value: '<3', label: '< 3 bulan lalu' },
+  { value: '3-6', label: '3 – 6 bulan lalu' },
+  { value: '6-12', label: '6 – 12 bulan lalu' },
+  { value: '12-18', label: '12 – 18 bulan lalu' },
+  { value: '>18', label: '> 18 bulan lalu' },
 ]
 
-const AGE_SHORT_LABELS: Record<string, string> = {
-  '<3': '<3 bln',
-  '3-6': '3-6 bln',
-  '6-12': '6-12 bln',
-  '12-18': '12-18 bln',
-  '>18': '>18 bln',
+const WARRANTY_OPTIONS = [
+  { value: 'all', label: 'Semua status' },
+  { value: 'valid', label: 'Masih berlaku' },
+  { value: 'expiring', label: 'Habis ≤ 30 hari lagi' },
+  { value: 'expired', label: 'Sudah habis' },
+]
+
+const WARRANTY_CHIP_LABELS: Record<string, string> = {
+  valid: 'masih berlaku',
+  expiring: 'habis ≤ 30 hari',
+  expired: 'sudah habis',
 }
 
-const WARRANTY_LABELS: Record<string, string> = {
-  valid: 'Garansi Valid (Aktif)',
-  expiring: 'Akan Habis (≤ 30 hari)',
-  expired: 'Garansi Expired',
+// Tombol satu klik untuk kebutuhan harian. Klik lagi untuk mematikan.
+const QUICK_FILTERS: Array<{
+  key: string
+  label: string
+  isActive: (f: CustomerFilterParams) => boolean
+  on: Partial<CustomerFilterParams>
+  off: Partial<CustomerFilterParams>
+}> = [
+  {
+    key: 'expiring',
+    label: 'Garansi habis ≤ 30 hari',
+    isActive: (f) => f.warranty === 'expiring',
+    on: { warranty: 'expiring' },
+    off: { warranty: 'all' },
+  },
+  {
+    key: 'this_month',
+    label: 'Penjualan bulan ini',
+    isActive: (f) => f.dateRange === 'this_month',
+    on: { dateRange: 'this_month', dateFrom: '', dateTo: '' },
+    off: { dateRange: 'all', dateFrom: '', dateTo: '' },
+  },
+  {
+    key: 'agen',
+    label: 'Agen / Dealer',
+    isActive: (f) => f.customerType === 'agen',
+    on: { customerType: 'agen' },
+    off: { customerType: 'all' },
+  },
+  {
+    key: 'trade_in',
+    label: 'Tukar tambah',
+    isActive: (f) => f.tradeIn === 'yes',
+    on: { tradeIn: 'yes' },
+    off: { tradeIn: 'all' },
+  },
+  {
+    key: 'expired',
+    label: 'Garansi sudah habis',
+    isActive: (f) => f.warranty === 'expired',
+    on: { warranty: 'expired' },
+    off: { warranty: 'all' },
+  },
+]
+
+const baseControl =
+  'w-full px-3 py-2 text-sm text-gray-900 border rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
+const idleBorder = 'border-gray-300'
+const activeBorder = 'border-blue-500 ring-1 ring-blue-500 bg-blue-50/40'
+const controlClass = (active: boolean) => cn(baseControl, active ? activeBorder : idleBorder)
+const labelClass = 'block text-xs font-medium text-gray-700 mb-1'
+
+function FilterGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="min-w-0 rounded-xl border border-gray-200 bg-white p-3.5 space-y-3">
+      <legend className="px-1 -ml-1 text-[11px] font-bold tracking-wider text-gray-600 uppercase">
+        {title}
+      </legend>
+      {children}
+    </fieldset>
+  )
 }
 
-export default function CustomerFilterBar({ filters, options }: CustomerFilterBarProps) {
+function Segmented({
+  label,
+  value,
+  onChange,
+  items,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  items: Array<{ value: string; label: string }>
+}) {
+  return (
+    <div role="radiogroup" aria-label={label}>
+      <span className={labelClass}>{label}</span>
+      <div className="flex rounded-lg border border-gray-300 overflow-hidden text-xs">
+        {items.map((item, i) => {
+          const selected = value === item.value
+          return (
+            <button
+              key={item.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(item.value)}
+              className={cn(
+                'flex-1 px-2 py-2 font-medium transition-colors',
+                i > 0 && 'border-l border-gray-300',
+                selected ? 'bg-gray-900 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'
+              )}
+            >
+              {item.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export default function CustomerFilterBar({ filters, options, resultCount }: CustomerFilterBarProps) {
   const router = useRouter()
   const activeFilterCount = countActiveAdvancedFilters(filters)
   const anyActive = hasAnyActiveFilters(filters) || filters.sort !== 'newest'
 
   const [searchInput, setSearchInput] = useState(filters.search)
-  const [showAdvanced, setShowAdvanced] = useState(activeFilterCount > 0)
+  // Panel tertutup secara default: tabel langsung terlihat; jumlah filter aktif ada di tombol Filter
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const [dateRangeMode, setDateRangeMode] = useState(filters.dateRange)
   const [customDateFrom, setCustomDateFrom] = useState(filters.dateFrom)
   const [customDateTo, setCustomDateTo] = useState(filters.dateTo)
@@ -67,11 +172,17 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
     setCustomDateTo(filters.dateTo)
   }, [filters.dateRange, filters.dateFrom, filters.dateTo])
 
+  // Panel dari bawah di HP: kunci scroll halaman selama terbuka
   useEffect(() => {
-    if (activeFilterCount > 0) {
-      setShowAdvanced(true)
+    if (!showAdvanced) return
+    const isMobile = window.matchMedia('(max-width: 639px)').matches
+    if (!isMobile) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
     }
-  }, [activeFilterCount])
+  }, [showAdvanced])
 
   const visibleModelGroups = useMemo<SearchableSelectGroup[]>(() => {
     const groups = !filters.brand
@@ -99,6 +210,11 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
       { ...overrides, page: 1 }
     )
     router.push(qs ? `/customers?${qs}` : '/customers')
+  }
+
+  const resetAll = () => {
+    setSearchInput('')
+    router.push('/customers')
   }
 
   const handleBrandChange = (nextBrand: string) => {
@@ -142,20 +258,22 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
     })
   }
 
-  const selectClass =
-    'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
-  const filterLabelClass = 'block text-xs font-medium text-gray-600 mb-1'
+  const searchableTrigger = (active: boolean) =>
+    cn('px-3 py-2 text-sm text-gray-900', active && activeBorder)
 
   const activeChips: Array<{
     key: string
     label: string
     onClear: () => void
   }> = []
-  if (filters.age !== 'all') {
+  if (filters.search) {
     activeChips.push({
-      key: 'age',
-      label: `Usia Beli: ${AGE_SHORT_LABELS[filters.age] || filters.age}`,
-      onClear: () => navigateWith({ age: 'all' }),
+      key: 'search',
+      label: `Cari: "${filters.search}"`,
+      onClear: () => {
+        setSearchInput('')
+        navigateWith({ search: '' })
+      },
     })
   }
   if (isDateFilterActive(filters)) {
@@ -164,20 +282,54 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
     const rangeDetail = bounds.from && bounds.to
       ? `${formatFilterDate(bounds.from)} s/d ${formatFilterDate(bounds.to)}`
       : bounds.from
-      ? `Mulai ${formatFilterDate(bounds.from)}`
-      : `Sampai ${formatFilterDate(bounds.to)}`
+      ? `mulai ${formatFilterDate(bounds.from)}`
+      : `sampai ${formatFilterDate(bounds.to)}`
     activeChips.push({
       key: 'dateRange',
       label:
         filters.dateRange !== 'custom' && presetLabel
-          ? `Penjualan: ${presetLabel} (${rangeDetail})`
-          : `Penjualan: ${rangeDetail}`,
+          ? `Tanggal: ${presetLabel} (${rangeDetail})`
+          : `Tanggal: ${rangeDetail}`,
       onClear: () => navigateWith({ dateRange: 'all', dateFrom: '', dateTo: '' }),
     })
   }
-  if (filters.brand) activeChips.push({ key: 'brand', label: `Merek Mobil: ${filters.brand}`, onClear: () => navigateWith({ brand: '' }) })
-  if (filters.model) activeChips.push({ key: 'model', label: `Model Mobil: ${filters.model}`, onClear: () => navigateWith({ model: '' }) })
+  if (filters.age !== 'all') {
+    activeChips.push({
+      key: 'age',
+      label: `Terakhir beli: ${LAST_PURCHASE_OPTIONS.find((o) => o.value === filters.age)?.label || filters.age}`,
+      onClear: () => navigateWith({ age: 'all' }),
+    })
+  }
+  if (filters.brand) activeChips.push({ key: 'brand', label: `Merek: ${filters.brand}`, onClear: () => navigateWith({ brand: '' }) })
+  if (filters.model) activeChips.push({ key: 'model', label: `Model: ${filters.model}`, onClear: () => navigateWith({ model: '' }) })
+  if (filters.batteryBrand) {
+    activeChips.push({ key: 'batteryBrand', label: `Merek aki: ${filters.batteryBrand}`, onClear: () => navigateWith({ batteryBrand: '' }) })
+  }
+  if (filters.batteryType) {
+    activeChips.push({ key: 'batteryType', label: `Tipe aki: ${filters.batteryType}`, onClear: () => navigateWith({ batteryType: '' }) })
+  }
   if (filters.branch) activeChips.push({ key: 'branch', label: `Cabang: ${filters.branch}`, onClear: () => navigateWith({ branch: '' }) })
+  if (filters.tradeIn !== 'all') {
+    activeChips.push({
+      key: 'tradeIn',
+      label: `Tukar tambah: ${filters.tradeIn === 'yes' ? 'Ya' : 'Tidak'}`,
+      onClear: () => navigateWith({ tradeIn: 'all' }),
+    })
+  }
+  if (filters.warranty !== 'all') {
+    activeChips.push({
+      key: 'warranty',
+      label: `Garansi: ${WARRANTY_CHIP_LABELS[filters.warranty] || filters.warranty}`,
+      onClear: () => navigateWith({ warranty: 'all' }),
+    })
+  }
+  if (filters.warrantyMonths) {
+    activeChips.push({
+      key: 'warrantyMonths',
+      label: `Lama garansi: ${filters.warrantyMonths} bln`,
+      onClear: () => navigateWith({ warrantyMonths: '' }),
+    })
+  }
   if (filters.customerType !== 'all') {
     activeChips.push({
       key: 'customerType',
@@ -185,355 +337,396 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
       onClear: () => navigateWith({ customerType: 'all' }),
     })
   }
-  if (filters.warranty !== 'all') {
-    activeChips.push({
-      key: 'warranty',
-      label: `Garansi: ${WARRANTY_LABELS[filters.warranty] || filters.warranty}`,
-      onClear: () => navigateWith({ warranty: 'all' }),
-    })
-  }
-  if (filters.warrantyMonths) {
-    activeChips.push({
-      key: 'warrantyMonths',
-      label: `Durasi Garansi: ${filters.warrantyMonths} bln`,
-      onClear: () => navigateWith({ warrantyMonths: '' }),
-    })
-  }
-  if (filters.batteryBrand) {
-    activeChips.push({
-      key: 'batteryBrand',
-      label: `Merek Aki: ${filters.batteryBrand}`,
-      onClear: () => navigateWith({ batteryBrand: '' }),
-    })
-  }
-  if (filters.batteryType) {
-    activeChips.push({
-      key: 'batteryType',
-      label: `Tipe Aki: ${filters.batteryType}`,
-      onClear: () => navigateWith({ batteryType: '' }),
-    })
-  }
-  if (filters.tradeIn !== 'all') {
-    activeChips.push({
-      key: 'tradeIn',
-      label: `Tukar Tambah: ${filters.tradeIn === 'yes' ? 'Ya' : 'Tidak'}`,
-      onClear: () => navigateWith({ tradeIn: 'all' }),
-    })
-  }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
-      {/* Baris Utama: Search, Sort, Toggle Filter, Cari, Reset */}
-      <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row gap-2.5">
+    <div className="bg-white rounded-xl border border-gray-200">
+      {/* Baris utama: cari, urutkan, tombol Filter */}
+      <form onSubmit={handleSearchSubmit} className="p-4 flex flex-col sm:flex-row gap-2.5">
         <div className="flex-1 relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+          <label htmlFor="customer-search" className="sr-only">
+            Cari customer
+          </label>
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 w-4 h-4" aria-hidden="true" />
           <input
-            type="text"
+            id="customer-search"
+            type="search"
             name="search"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Cari nama, nomor, plat, mobil, atau aki..."
-            className="w-full pl-9 pr-4 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            placeholder="Cari nama, nomor, plat, mobil, atau aki…"
+            className="w-full pl-9 pr-16 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           />
+          <button
+            type="submit"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1 text-xs font-medium text-gray-700 rounded-md border border-gray-200 bg-gray-50 hover:bg-gray-100"
+          >
+            Cari
+          </button>
         </div>
 
-        <select
-          name="sort"
-          value={filters.sort}
-          onChange={(e) => navigateWith({ sort: e.target.value })}
-          className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          aria-label="Urutkan customer"
-        >
-          <option value="newest">Pembelian terbaru</option>
-          <option value="oldest">Pembelian terlama</option>
-          <option value="name">Nama A-Z</option>
-        </select>
+        <div className="flex gap-2.5">
+          <label htmlFor="customer-sort" className="sr-only">
+            Urutkan customer
+          </label>
+          <select
+            id="customer-sort"
+            name="sort"
+            value={filters.sort}
+            onChange={(e) => navigateWith({ sort: e.target.value })}
+            className="min-w-0 flex-1 sm:flex-none px-3 py-2 text-sm text-gray-900 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          >
+            <option value="newest">Urut: Pembelian terbaru</option>
+            <option value="oldest">Urut: Pembelian terlama</option>
+            <option value="name">Urut: Nama A–Z</option>
+          </select>
 
-        <div className="flex gap-2">
           <button
             type="button"
             onClick={() => setShowAdvanced((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-sm rounded-lg border font-medium transition-colors ${
+            aria-expanded={showAdvanced}
+            aria-controls="customer-filter-panel"
+            className={cn(
+              'shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-sm rounded-lg border font-medium transition-colors',
               showAdvanced || activeFilterCount > 0
                 ? 'border-blue-500 bg-blue-50 text-blue-700'
                 : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-            }`}
+            )}
           >
-            <SlidersHorizontal size={15} />
+            <SlidersHorizontal size={15} aria-hidden="true" />
             <span>Filter</span>
             {activeFilterCount > 0 && (
               <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 text-xs font-semibold rounded-full bg-blue-600 text-white">
                 {activeFilterCount}
               </span>
             )}
-            {showAdvanced ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            {showAdvanced ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
           </button>
-
-          <button
-            type="submit"
-            className="px-4 py-2 text-sm rounded-lg bg-red-600 text-white font-medium hover:bg-red-700 transition-colors"
-          >
-            Cari
-          </button>
-
-          {anyActive && (
-            <Link
-              href="/customers"
-              onClick={() => setSearchInput('')}
-              className="px-3.5 py-2 text-sm rounded-lg border border-gray-300 text-gray-600 font-medium hover:bg-gray-50 transition-colors"
-            >
-              Reset
-            </Link>
-          )}
         </div>
       </form>
 
-      {/* Panel Filter */}
+      {/* Filter cepat */}
+      <div className="px-4 pb-3.5 flex gap-2 items-center overflow-x-auto sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <span className="shrink-0 text-xs font-medium text-gray-600 mr-1">Filter cepat:</span>
+        {QUICK_FILTERS.map((q) => {
+          const active = q.isActive(filters)
+          return (
+            <button
+              key={q.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => navigateWith(active ? q.off : q.on)}
+              className={cn(
+                'shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors',
+                active
+                  ? 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700'
+                  : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
+              )}
+            >
+              {active && <Check size={12} aria-hidden="true" />}
+              {q.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Panel filter: di desktop menempel di bawah, di HP muncul dari bawah layar */}
       {showAdvanced && (
-        <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div>
-            <label htmlFor="filter-age" className={filterLabelClass}>
-              Usia Pembelian
-            </label>
-            <select
-              id="filter-age"
-              value={filters.age}
-              onChange={(e) => navigateWith({ age: e.target.value })}
-              className={selectClass}
-            >
-              {AGE_FILTERS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-brand" className={filterLabelClass}>
-              Merek Kendaraan
-            </label>
-            <SearchableSelect
-              id="filter-brand"
-              value={filters.brand}
-              onChange={handleBrandChange}
-              groups={brandGroups}
-              placeholder="Semua Merek"
-              emptyOptionLabel="Semua Merek"
-              searchPlaceholder="Cari merek..."
-              clearable
-            />
-          </div>
-
-          <div>
-            <label htmlFor="filter-model" className={filterLabelClass}>
-              Model / Jenis Kendaraan
-            </label>
-            <SearchableSelect
-              id="filter-model"
-              value={filters.model}
-              onChange={(val) => navigateWith({ model: val })}
-              groups={visibleModelGroups}
-              placeholder={filters.brand ? `Semua Model ${filters.brand}` : 'Semua Model'}
-              emptyOptionLabel={filters.brand ? `Semua Model ${filters.brand}` : 'Semua Model'}
-              searchPlaceholder="Cari model (cth: Avanza, Xpander)..."
-              clearable
-            />
-          </div>
-
-          <div>
-            <label htmlFor="filter-branch" className={filterLabelClass}>
-              Cabang Pembelian
-            </label>
-            <select
-              id="filter-branch"
-              value={filters.branch}
-              onChange={(e) => navigateWith({ branch: e.target.value })}
-              className={selectClass}
-            >
-              <option value="">Semua Cabang</option>
-              {options.branches.map((branch) => (
-                <option key={branch} value={branch}>
-                  {branch}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-customer-type" className={filterLabelClass}>
-              Tipe Customer
-            </label>
-            <select
-              id="filter-customer-type"
-              value={filters.customerType}
-              onChange={(e) => navigateWith({ customerType: e.target.value })}
-              className={selectClass}
-            >
-              <option value="all">Semua Tipe</option>
-              <option value="agen">Agen / Dealer</option>
-              <option value="regular">Regular</option>
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-warranty" className={filterLabelClass}>
-              Status Garansi
-            </label>
-            <select
-              id="filter-warranty"
-              value={filters.warranty}
-              onChange={(e) => navigateWith({ warranty: e.target.value })}
-              className={selectClass}
-            >
-              <option value="all">Semua Status Garansi</option>
-              <option value="valid">Garansi Valid (Aktif)</option>
-              <option value="expiring">Akan Habis (≤ 30 hari)</option>
-              <option value="expired">Garansi Expired</option>
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-warranty-months" className={filterLabelClass}>
-              Durasi / Usia Garansi
-            </label>
-            <select
-              id="filter-warranty-months"
-              value={filters.warrantyMonths}
-              onChange={(e) => navigateWith({ warrantyMonths: e.target.value })}
-              className={selectClass}
-            >
-              <option value="">Semua Durasi</option>
-              {options.warrantyMonthsList.map((m) => (
-                <option key={m} value={String(m)}>
-                  {m} Bulan
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-battery-brand" className={filterLabelClass}>
-              Merek Aki
-            </label>
-            <SearchableSelect
-              id="filter-battery-brand"
-              value={filters.batteryBrand}
-              onChange={(val) => navigateWith({ batteryBrand: val })}
-              options={options.batteryBrands}
-              placeholder="Semua Merek Aki"
-              emptyOptionLabel="Semua Merek Aki"
-              searchPlaceholder="Cari merek aki..."
-              clearable
-            />
-          </div>
-
-          <div>
-            <label htmlFor="filter-battery-type" className={filterLabelClass}>
-              Tipe Aki
-            </label>
-            <SearchableSelect
-              id="filter-battery-type"
-              value={filters.batteryType}
-              onChange={(val) => navigateWith({ batteryType: val })}
-              options={options.batteryTypes}
-              placeholder="Semua Tipe Aki"
-              emptyOptionLabel="Semua Tipe Aki"
-              searchPlaceholder="Cari tipe aki..."
-              clearable
-            />
-          </div>
-
-          <div>
-            <label htmlFor="filter-trade-in" className={filterLabelClass}>
-              Tukar Tambah
-            </label>
-            <select
-              id="filter-trade-in"
-              value={filters.tradeIn}
-              onChange={(e) => navigateWith({ tradeIn: e.target.value })}
-              className={selectClass}
-            >
-              <option value="all">Semua Transaksi</option>
-              <option value="yes">Ya (Tukar Tambah)</option>
-              <option value="no">Tidak (Non Tukar Tambah)</option>
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-date-range" className={filterLabelClass}>
-              Periode Penjualan
-            </label>
-            <select
-              id="filter-date-range"
-              value={dateRangeMode}
-              onChange={(e) => handleDateRangeSelect(e.target.value)}
-              className={selectClass}
-            >
-              {PURCHASE_DATE_RANGE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {dateRangeMode === 'custom' && (
-            <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-end gap-3 pt-1 bg-gray-50/70 p-3 rounded-lg border border-gray-200/70">
-              <div>
-                <label htmlFor="filter-date-from" className={filterLabelClass}>
-                  Dari Tanggal
-                </label>
-                <input
-                  id="filter-date-from"
-                  type="date"
-                  value={customDateFrom}
-                  onChange={(e) => setCustomDateFrom(e.target.value)}
-                  className={selectClass}
-                />
-              </div>
-              <div>
-                <label htmlFor="filter-date-to" className={filterLabelClass}>
-                  Sampai Tanggal
-                </label>
-                <input
-                  id="filter-date-to"
-                  type="date"
-                  value={customDateTo}
-                  onChange={(e) => setCustomDateTo(e.target.value)}
-                  className={selectClass}
-                />
-              </div>
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-black/40 sm:hidden"
+            onClick={() => setShowAdvanced(false)}
+            aria-hidden="true"
+          />
+          <div
+            id="customer-filter-panel"
+            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] flex-col rounded-t-2xl bg-white shadow-2xl sm:static sm:z-auto sm:max-h-none sm:rounded-none sm:shadow-none sm:border-t sm:border-gray-100 sm:bg-gray-50/60"
+          >
+            <div className="flex items-center justify-between px-4 pt-3 pb-2 border-b border-gray-100 sm:hidden">
+              <span className="text-base font-bold text-gray-900">Filter</span>
               <button
                 type="button"
-                onClick={handleApplyCustomDate}
-                disabled={!customDateFrom && !customDateTo}
-                className="px-4 py-2 text-sm rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                onClick={() => setShowAdvanced(false)}
+                aria-label="Tutup filter"
+                className="w-11 h-11 -mr-2 inline-flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"
               >
-                Terapkan Tanggal
+                <X size={20} />
               </button>
             </div>
-          )}
-        </div>
+
+            <div className="overflow-y-auto p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <FilterGroup title="Waktu">
+                <div>
+                  <label htmlFor="filter-date-range" className={labelClass}>
+                    Tanggal Pembelian
+                  </label>
+                  <select
+                    id="filter-date-range"
+                    value={dateRangeMode}
+                    onChange={(e) => handleDateRangeSelect(e.target.value)}
+                    className={controlClass(isDateFilterActive(filters))}
+                  >
+                    {PURCHASE_DATE_RANGE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {dateRangeMode === 'custom' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="filter-date-from" className={labelClass}>
+                        Dari
+                      </label>
+                      <input
+                        id="filter-date-from"
+                        type="date"
+                        value={customDateFrom}
+                        onChange={(e) => setCustomDateFrom(e.target.value)}
+                        className={controlClass(false)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="filter-date-to" className={labelClass}>
+                        Sampai
+                      </label>
+                      <input
+                        id="filter-date-to"
+                        type="date"
+                        value={customDateTo}
+                        onChange={(e) => setCustomDateTo(e.target.value)}
+                        className={controlClass(false)}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleApplyCustomDate}
+                      disabled={!customDateFrom && !customDateTo}
+                      className="col-span-2 px-3 py-2 text-sm rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                    >
+                      Terapkan tanggal
+                    </button>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="filter-age" className={labelClass}>
+                    Terakhir Beli
+                  </label>
+                  <select
+                    id="filter-age"
+                    value={filters.age}
+                    onChange={(e) => navigateWith({ age: e.target.value })}
+                    className={controlClass(filters.age !== 'all')}
+                  >
+                    {LAST_PURCHASE_OPTIONS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] leading-snug text-gray-600">
+                    Sudah berapa lama sejak pembelian terakhir customer.
+                  </p>
+                </div>
+              </FilterGroup>
+
+              <FilterGroup title="Kendaraan">
+                <div>
+                  <label htmlFor="filter-brand" className={labelClass}>
+                    Merek
+                  </label>
+                  <SearchableSelect
+                    id="filter-brand"
+                    value={filters.brand}
+                    onChange={handleBrandChange}
+                    groups={brandGroups}
+                    placeholder="Semua merek"
+                    emptyOptionLabel="Semua merek"
+                    searchPlaceholder="Cari merek..."
+                    clearable
+                    triggerClassName={searchableTrigger(Boolean(filters.brand))}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="filter-model" className={labelClass}>
+                    Model
+                  </label>
+                  <SearchableSelect
+                    id="filter-model"
+                    value={filters.model}
+                    onChange={(val) => navigateWith({ model: val })}
+                    groups={visibleModelGroups}
+                    placeholder={filters.brand ? `Semua model ${filters.brand}` : 'Semua model'}
+                    emptyOptionLabel={filters.brand ? `Semua model ${filters.brand}` : 'Semua model'}
+                    searchPlaceholder="Cari model (cth: Avanza, Xpander)..."
+                    clearable
+                    triggerClassName={searchableTrigger(Boolean(filters.model))}
+                  />
+                </div>
+              </FilterGroup>
+
+              <FilterGroup title="Aki & Transaksi">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0">
+                    <label htmlFor="filter-battery-brand" className={labelClass}>
+                      Merek Aki
+                    </label>
+                    <SearchableSelect
+                      id="filter-battery-brand"
+                      value={filters.batteryBrand}
+                      onChange={(val) => navigateWith({ batteryBrand: val })}
+                      options={options.batteryBrands}
+                      placeholder="Semua"
+                      emptyOptionLabel="Semua merek aki"
+                      searchPlaceholder="Cari merek aki..."
+                      clearable
+                      triggerClassName={searchableTrigger(Boolean(filters.batteryBrand))}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label htmlFor="filter-battery-type" className={labelClass}>
+                      Tipe Aki
+                    </label>
+                    <SearchableSelect
+                      id="filter-battery-type"
+                      value={filters.batteryType}
+                      onChange={(val) => navigateWith({ batteryType: val })}
+                      options={options.batteryTypes}
+                      placeholder="Semua"
+                      emptyOptionLabel="Semua tipe aki"
+                      searchPlaceholder="Cari tipe aki..."
+                      clearable
+                      triggerClassName={searchableTrigger(Boolean(filters.batteryType))}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="filter-branch" className={labelClass}>
+                    Cabang
+                  </label>
+                  <select
+                    id="filter-branch"
+                    value={filters.branch}
+                    onChange={(e) => navigateWith({ branch: e.target.value })}
+                    className={controlClass(Boolean(filters.branch))}
+                  >
+                    <option value="">Semua cabang</option>
+                    {options.branches.map((branch) => (
+                      <option key={branch} value={branch}>
+                        {branch}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Segmented
+                  label="Tukar Tambah"
+                  value={filters.tradeIn || 'all'}
+                  onChange={(v) => navigateWith({ tradeIn: v })}
+                  items={[
+                    { value: 'all', label: 'Semua' },
+                    { value: 'yes', label: 'Ya' },
+                    { value: 'no', label: 'Tidak' },
+                  ]}
+                />
+              </FilterGroup>
+
+              <FilterGroup title="Garansi & Customer">
+                <div>
+                  <label htmlFor="filter-warranty" className={labelClass}>
+                    Status Garansi
+                  </label>
+                  <select
+                    id="filter-warranty"
+                    value={filters.warranty}
+                    onChange={(e) => navigateWith({ warranty: e.target.value })}
+                    className={controlClass(filters.warranty !== 'all')}
+                  >
+                    {WARRANTY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="filter-warranty-months" className={labelClass}>
+                    Lama Garansi
+                  </label>
+                  <select
+                    id="filter-warranty-months"
+                    value={filters.warrantyMonths}
+                    onChange={(e) => navigateWith({ warrantyMonths: e.target.value })}
+                    className={controlClass(Boolean(filters.warrantyMonths))}
+                  >
+                    <option value="">Semua</option>
+                    {options.warrantyMonthsList.map((m) => (
+                      <option key={m} value={String(m)}>
+                        {m} bulan
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Segmented
+                  label="Tipe Customer"
+                  value={filters.customerType || 'all'}
+                  onChange={(v) => navigateWith({ customerType: v })}
+                  items={[
+                    { value: 'all', label: 'Semua' },
+                    { value: 'regular', label: 'Regular' },
+                    { value: 'agen', label: 'Agen' },
+                  ]}
+                />
+              </FilterGroup>
+            </div>
+
+            <div className="flex gap-2.5 px-4 pt-3 pb-5 border-t border-gray-200 sm:hidden">
+              <button
+                type="button"
+                onClick={resetAll}
+                className="flex-1 py-3 text-sm font-medium rounded-lg border border-gray-300 text-gray-700"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAdvanced(false)}
+                className="flex-[2] py-3 text-sm font-semibold rounded-lg bg-blue-600 text-white"
+              >
+                Lihat {resultCount} hasil
+              </button>
+            </div>
+          </div>
+        </>
       )}
 
-      {/* Chip Filter Aktif */}
-      {activeChips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <span className="text-xs text-gray-500">Filter aktif:</span>
-          {activeChips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              onClick={chip.onClear}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
-            >
-              <span>{chip.label}</span>
-              <X size={12} />
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Baris hasil: jumlah, filter aktif, reset */}
+      <div className="px-4 py-3 border-t border-gray-100 flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-gray-900">
+          <b>{resultCount}</b> customer ditemukan
+        </span>
+        {activeChips.length > 0 && <span className="text-gray-400" aria-hidden="true">·</span>}
+        {activeChips.map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            onClick={chip.onClear}
+            aria-label={`Hapus filter ${chip.label}`}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
+          >
+            <span>{chip.label}</span>
+            <X size={12} aria-hidden="true" />
+          </button>
+        ))}
+        {anyActive && (
+          <button
+            type="button"
+            onClick={resetAll}
+            className="ml-auto text-xs font-medium text-red-700 hover:text-red-800 hover:underline"
+          >
+            Reset semua
+          </button>
+        )}
+      </div>
     </div>
   )
 }

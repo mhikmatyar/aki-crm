@@ -9,7 +9,7 @@ import {
   parseCustomerFilterParams,
 } from '@/lib/customer-search'
 
-export default function ExportExcelButton() {
+export default function ExportExcelButton({ resultCount }: { resultCount?: number } = {}) {
   const [isExporting, setIsExporting] = useState(false)
   const searchParams = useSearchParams()
 
@@ -73,7 +73,13 @@ export default function ExportExcelButton() {
       ) : (
         <>
           <FileSpreadsheet className="w-4 h-4" />
-          <span>{isFiltered ? 'Export Hasil Filter' : 'Export Excel'}</span>
+          <span>
+            {isFiltered
+              ? typeof resultCount === 'number'
+                ? `Export ${resultCount} customer`
+                : 'Export Hasil Filter'
+              : 'Export Excel'}
+          </span>
         </>
       )}
     </button>
