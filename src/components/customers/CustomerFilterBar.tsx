@@ -10,6 +10,10 @@ import {
   buildCustomerFilterQueryString,
   countActiveAdvancedFilters,
   hasAnyActiveFilters,
+  isDateFilterActive,
+  PURCHASE_DATE_RANGE_OPTIONS,
+  resolvePurchaseDateBounds,
+  formatFilterDate,
   type CustomerFilterOptions,
   type CustomerFilterParams,
 } from '@/lib/customer-search'
@@ -49,10 +53,19 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
 
   const [searchInput, setSearchInput] = useState(filters.search)
   const [showAdvanced, setShowAdvanced] = useState(activeFilterCount > 0)
+  const [dateRangeMode, setDateRangeMode] = useState(filters.dateRange)
+  const [customDateFrom, setCustomDateFrom] = useState(filters.dateFrom)
+  const [customDateTo, setCustomDateTo] = useState(filters.dateTo)
 
   useEffect(() => {
     setSearchInput(filters.search)
   }, [filters.search])
+
+  useEffect(() => {
+    setDateRangeMode(filters.dateRange)
+    setCustomDateFrom(filters.dateFrom)
+    setCustomDateTo(filters.dateTo)
+  }, [filters.dateRange, filters.dateFrom, filters.dateTo])
 
   useEffect(() => {
     if (activeFilterCount > 0) {
@@ -107,61 +120,104 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
     navigateWith({ search: searchInput.trim() })
   }
 
+  const handleDateRangeSelect = (nextRange: string) => {
+    setDateRangeMode(nextRange)
+    if (nextRange === 'custom') {
+      if (customDateFrom || customDateTo) {
+        navigateWith({ dateRange: 'custom', dateFrom: customDateFrom, dateTo: customDateTo })
+      }
+      return
+    }
+    setCustomDateFrom('')
+    setCustomDateTo('')
+    navigateWith({ dateRange: nextRange, dateFrom: '', dateTo: '' })
+  }
+
+  const handleApplyCustomDate = () => {
+    if (!customDateFrom && !customDateTo) return
+    navigateWith({
+      dateRange: 'custom',
+      dateFrom: customDateFrom,
+      dateTo: customDateTo,
+    })
+  }
+
   const selectClass =
     'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
   const filterLabelClass = 'block text-xs font-medium text-gray-600 mb-1'
 
-  const activeChips: Array<{ key: keyof CustomerFilterParams; label: string; resetValue: string }> = []
+  const activeChips: Array<{
+    key: string
+    label: string
+    onClear: () => void
+  }> = []
   if (filters.age !== 'all') {
     activeChips.push({
       key: 'age',
       label: `Usia Beli: ${AGE_SHORT_LABELS[filters.age] || filters.age}`,
-      resetValue: 'all',
+      onClear: () => navigateWith({ age: 'all' }),
     })
   }
-  if (filters.brand) activeChips.push({ key: 'brand', label: `Merek Mobil: ${filters.brand}`, resetValue: '' })
-  if (filters.model) activeChips.push({ key: 'model', label: `Model Mobil: ${filters.model}`, resetValue: '' })
-  if (filters.branch) activeChips.push({ key: 'branch', label: `Cabang: ${filters.branch}`, resetValue: '' })
+  if (isDateFilterActive(filters)) {
+    const presetLabel = PURCHASE_DATE_RANGE_OPTIONS.find((o) => o.value === filters.dateRange)?.label
+    const bounds = resolvePurchaseDateBounds(filters.dateRange, filters.dateFrom, filters.dateTo)
+    const rangeDetail = bounds.from && bounds.to
+      ? `${formatFilterDate(bounds.from)} s/d ${formatFilterDate(bounds.to)}`
+      : bounds.from
+      ? `Mulai ${formatFilterDate(bounds.from)}`
+      : `Sampai ${formatFilterDate(bounds.to)}`
+    activeChips.push({
+      key: 'dateRange',
+      label:
+        filters.dateRange !== 'custom' && presetLabel
+          ? `Penjualan: ${presetLabel} (${rangeDetail})`
+          : `Penjualan: ${rangeDetail}`,
+      onClear: () => navigateWith({ dateRange: 'all', dateFrom: '', dateTo: '' }),
+    })
+  }
+  if (filters.brand) activeChips.push({ key: 'brand', label: `Merek Mobil: ${filters.brand}`, onClear: () => navigateWith({ brand: '' }) })
+  if (filters.model) activeChips.push({ key: 'model', label: `Model Mobil: ${filters.model}`, onClear: () => navigateWith({ model: '' }) })
+  if (filters.branch) activeChips.push({ key: 'branch', label: `Cabang: ${filters.branch}`, onClear: () => navigateWith({ branch: '' }) })
   if (filters.customerType !== 'all') {
     activeChips.push({
       key: 'customerType',
       label: `Tipe: ${filters.customerType === 'agen' ? 'Agen / Dealer' : 'Regular'}`,
-      resetValue: 'all',
+      onClear: () => navigateWith({ customerType: 'all' }),
     })
   }
   if (filters.warranty !== 'all') {
     activeChips.push({
       key: 'warranty',
       label: `Garansi: ${WARRANTY_LABELS[filters.warranty] || filters.warranty}`,
-      resetValue: 'all',
+      onClear: () => navigateWith({ warranty: 'all' }),
     })
   }
   if (filters.warrantyMonths) {
     activeChips.push({
       key: 'warrantyMonths',
       label: `Durasi Garansi: ${filters.warrantyMonths} bln`,
-      resetValue: '',
+      onClear: () => navigateWith({ warrantyMonths: '' }),
     })
   }
   if (filters.batteryBrand) {
     activeChips.push({
       key: 'batteryBrand',
       label: `Merek Aki: ${filters.batteryBrand}`,
-      resetValue: '',
+      onClear: () => navigateWith({ batteryBrand: '' }),
     })
   }
   if (filters.batteryType) {
     activeChips.push({
       key: 'batteryType',
       label: `Tipe Aki: ${filters.batteryType}`,
-      resetValue: '',
+      onClear: () => navigateWith({ batteryType: '' }),
     })
   }
   if (filters.tradeIn !== 'all') {
     activeChips.push({
       key: 'tradeIn',
       label: `Tukar Tambah: ${filters.tradeIn === 'yes' ? 'Ya' : 'Tidak'}`,
-      resetValue: 'all',
+      onClear: () => navigateWith({ tradeIn: 'all' }),
     })
   }
 
@@ -403,6 +459,61 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
               <option value="no">Tidak (Non Tukar Tambah)</option>
             </select>
           </div>
+
+          <div>
+            <label htmlFor="filter-date-range" className={filterLabelClass}>
+              Periode Penjualan
+            </label>
+            <select
+              id="filter-date-range"
+              value={dateRangeMode}
+              onChange={(e) => handleDateRangeSelect(e.target.value)}
+              className={selectClass}
+            >
+              {PURCHASE_DATE_RANGE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {dateRangeMode === 'custom' && (
+            <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-end gap-3 pt-1 bg-gray-50/70 p-3 rounded-lg border border-gray-200/70">
+              <div>
+                <label htmlFor="filter-date-from" className={filterLabelClass}>
+                  Dari Tanggal
+                </label>
+                <input
+                  id="filter-date-from"
+                  type="date"
+                  value={customDateFrom}
+                  onChange={(e) => setCustomDateFrom(e.target.value)}
+                  className={selectClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="filter-date-to" className={filterLabelClass}>
+                  Sampai Tanggal
+                </label>
+                <input
+                  id="filter-date-to"
+                  type="date"
+                  value={customDateTo}
+                  onChange={(e) => setCustomDateTo(e.target.value)}
+                  className={selectClass}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleApplyCustomDate}
+                disabled={!customDateFrom && !customDateTo}
+                className="px-4 py-2 text-sm rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors"
+              >
+                Terapkan Tanggal
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -414,7 +525,7 @@ export default function CustomerFilterBar({ filters, options }: CustomerFilterBa
             <button
               key={chip.key}
               type="button"
-              onClick={() => navigateWith({ [chip.key]: chip.resetValue })}
+              onClick={chip.onClear}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
             >
               <span>{chip.label}</span>

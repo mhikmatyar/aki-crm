@@ -10,7 +10,14 @@ import WAModal from '@/components/customers/WAModal'
 import Pagination from '@/components/ui/Pagination'
 import { createClient } from '@/lib/supabase/client'
 import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
-import { dedupeCaseInsensitive, matchesAgeFilter, matchesWarrantyFilter } from '@/lib/customer-search'
+import {
+  dedupeCaseInsensitive,
+  matchesAgeFilter,
+  matchesWarrantyFilter,
+  PURCHASE_DATE_RANGE_OPTIONS,
+  resolvePurchaseDateBounds,
+  formatFilterDate,
+} from '@/lib/customer-search'
 import { mergeVehicleModelGroups, type VehicleBrandModelGroup } from '@/lib/vehicle-models'
 import { SearchableSelect, type SearchableSelectGroup } from '@/components/ui/searchable-select'
 
@@ -90,6 +97,9 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
   const [batteryBrandFilter, setBatteryBrandFilter] = useState('')
   const [batteryTypeFilter, setBatteryTypeFilter] = useState('')
   const [tradeInFilter, setTradeInFilter] = useState<'all' | 'yes' | 'no'>('all')
+  const [dateRangeFilter, setDateRangeFilter] = useState('all')
+  const [dateFromFilter, setDateFromFilter] = useState('')
+  const [dateToFilter, setDateToFilter] = useState('')
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -112,6 +122,9 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     batteryBrandFilter,
     batteryTypeFilter,
     tradeInFilter,
+    dateRangeFilter,
+    dateFromFilter,
+    dateToFilter,
   ])
   
   // WA Modal state
@@ -352,6 +365,15 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     }
   }, [reminders, modelCatalog, brandFilter])
 
+  const nowForFilter = new Date()
+  const resolvedDateBounds = resolvePurchaseDateBounds(
+    dateRangeFilter,
+    dateFromFilter,
+    dateToFilter,
+    nowForFilter
+  )
+  const isDateActive = Boolean(resolvedDateBounds.from || resolvedDateBounds.to)
+
   const activeAdvancedCount = [
     ageFilter !== 'all',
     brandFilter !== '',
@@ -363,6 +385,7 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     batteryBrandFilter !== '',
     batteryTypeFilter !== '',
     tradeInFilter !== 'all',
+    isDateActive,
   ].filter(Boolean).length
 
   const anyFilterActive =
@@ -387,6 +410,9 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     setBatteryBrandFilter('')
     setBatteryTypeFilter('')
     setTradeInFilter('all')
+    setDateRangeFilter('all')
+    setDateFromFilter('')
+    setDateToFilter('')
   }
 
   const handleDashboardBrandChange = (nextBrand: string) => {
@@ -402,7 +428,6 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
     }
   }
 
-  const nowForFilter = new Date()
   const filteredReminders = reminders.filter(item => {
     const q = searchTerm.toLowerCase()
     const matchesSearch = searchTerm === '' || 
@@ -450,6 +475,14 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
       tradeInFilter === 'all' ||
       (tradeInFilter === 'yes' && item.tukarTambah === true) ||
       (tradeInFilter === 'no' && Boolean(item.tukarTambah) === false)
+    let matchesDateRange = true
+    if (isDateActive) {
+      const pDate = (item.tanggalPembelian || '').slice(0, 10)
+      matchesDateRange =
+        Boolean(pDate) &&
+        (!resolvedDateBounds.from || pDate >= resolvedDateBounds.from) &&
+        (!resolvedDateBounds.to || pDate <= resolvedDateBounds.to)
+    }
 
     return (
       matchesSearch &&
@@ -465,7 +498,8 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
       matchesWarrantyMonths &&
       matchesBatteryBrand &&
       matchesBatteryType &&
-      matchesTradeIn
+      matchesTradeIn &&
+      matchesDateRange
     )
   })
 
@@ -828,6 +862,53 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
                   <option value="no">Tidak (Non Tukar Tambah)</option>
                 </Select>
               </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Periode Penjualan</label>
+                <Select
+                  value={dateRangeFilter}
+                  onChange={(e) => {
+                    const next = e.target.value
+                    setDateRangeFilter(next)
+                    if (next !== 'custom') {
+                      setDateFromFilter('')
+                      setDateToFilter('')
+                    }
+                  }}
+                  className="w-full py-1.5 text-xs"
+                >
+                  {PURCHASE_DATE_RANGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              {dateRangeFilter === 'custom' && (
+                <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-end gap-3 bg-white p-2.5 rounded-lg border border-gray-200">
+                  <div>
+                    <label htmlFor="dashboard-date-from" className="block text-xs font-medium text-gray-600 mb-1">Dari Tanggal</label>
+                    <input
+                      id="dashboard-date-from"
+                      type="date"
+                      value={dateFromFilter}
+                      onChange={(e) => setDateFromFilter(e.target.value)}
+                      className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="dashboard-date-to" className="block text-xs font-medium text-gray-600 mb-1">Sampai Tanggal</label>
+                    <input
+                      id="dashboard-date-to"
+                      type="date"
+                      value={dateToFilter}
+                      onChange={(e) => setDateToFilter(e.target.value)}
+                      className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -939,6 +1020,25 @@ export function DashboardClient({ currentUserId }: DashboardClientProps) {
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
                 >
                   <span>Tukar Tambah: {tradeInFilter === 'yes' ? 'Ya' : 'Tidak'}</span>
+                  <X size={12} />
+                </button>
+              )}
+              {isDateActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateRangeFilter('all')
+                    setDateFromFilter('')
+                    setDateToFilter('')
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  <span>
+                    Penjualan:{' '}
+                    {dateRangeFilter !== 'custom'
+                      ? PURCHASE_DATE_RANGE_OPTIONS.find((o) => o.value === dateRangeFilter)?.label
+                      : `${formatFilterDate(resolvedDateBounds.from)} s/d ${formatFilterDate(resolvedDateBounds.to)}`}
+                  </span>
                   <X size={12} />
                 </button>
               )}

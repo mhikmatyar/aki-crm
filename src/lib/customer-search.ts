@@ -1,8 +1,32 @@
-import { addDays, addMonths, isValid, parseISO, startOfDay, subMonths } from 'date-fns'
+import {
+  addDays,
+  addMonths,
+  endOfMonth,
+  format,
+  isValid,
+  parseISO,
+  startOfDay,
+  startOfMonth,
+  subDays,
+  subMonths,
+} from 'date-fns'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { VEHICLE_BRAND_GROUPS } from '@/lib/types'
 import { type VehicleBrandModelGroup } from '@/lib/vehicle-models'
 import { fetchVehicleModelCatalog } from '@/lib/vehicle-models-server'
+
+export const PURCHASE_DATE_RANGE_OPTIONS = [
+  { value: 'all', label: 'Semua Tanggal' },
+  { value: 'today', label: 'Hari Ini' },
+  { value: '7d', label: '7 Hari Terakhir' },
+  { value: '14d', label: '14 Hari Terakhir' },
+  { value: '30d', label: '30 Hari Terakhir' },
+  { value: '60d', label: '60 Hari Terakhir' },
+  { value: '90d', label: '90 Hari Terakhir' },
+  { value: 'this_month', label: 'Bulan Ini' },
+  { value: 'last_month', label: 'Bulan Lalu' },
+  { value: 'custom', label: 'Pilih Rentang Tanggal...' },
+] as const
 
 export interface CustomerFilterParams {
   search: string
@@ -17,6 +41,9 @@ export interface CustomerFilterParams {
   batteryBrand: string
   batteryType: string
   tradeIn: string
+  dateRange: string
+  dateFrom: string
+  dateTo: string
 }
 
 export interface CustomerFilterOptions {
@@ -36,12 +63,93 @@ function cleanStr(val: unknown): string {
   return typeof val === 'string' ? val.trim() : ''
 }
 
+function cleanDateStr(val: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(val) ? val : ''
+}
+
+export function getJakartaTodayStr(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now)
+}
+
+export function resolvePurchaseDateBounds(
+  dateRange: string,
+  dateFrom = '',
+  dateTo = '',
+  now = new Date()
+): { from: string | null; to: string | null } {
+  const range = cleanStr(dateRange) || 'all'
+  const todayStr = getJakartaTodayStr(now)
+  const today = parseISO(todayStr)
+
+  if (range === 'today') {
+    return { from: todayStr, to: todayStr }
+  }
+  if (range === '7d') {
+    return { from: format(subDays(today, 6), 'yyyy-MM-dd'), to: todayStr }
+  }
+  if (range === '14d') {
+    return { from: format(subDays(today, 13), 'yyyy-MM-dd'), to: todayStr }
+  }
+  if (range === '30d') {
+    return { from: format(subDays(today, 29), 'yyyy-MM-dd'), to: todayStr }
+  }
+  if (range === '60d') {
+    return { from: format(subDays(today, 59), 'yyyy-MM-dd'), to: todayStr }
+  }
+  if (range === '90d') {
+    return { from: format(subDays(today, 89), 'yyyy-MM-dd'), to: todayStr }
+  }
+  if (range === 'this_month') {
+    return { from: format(startOfMonth(today), 'yyyy-MM-dd'), to: todayStr }
+  }
+  if (range === 'last_month') {
+    const prev = subMonths(today, 1)
+    return {
+      from: format(startOfMonth(prev), 'yyyy-MM-dd'),
+      to: format(endOfMonth(prev), 'yyyy-MM-dd'),
+    }
+  }
+  if (range === 'custom') {
+    const f = cleanDateStr(cleanStr(dateFrom))
+    const t = cleanDateStr(cleanStr(dateTo))
+    if (f && t && f > t) {
+      return { from: t, to: f }
+    }
+    return { from: f || null, to: t || null }
+  }
+  return { from: null, to: null }
+}
+
+/** "2026-11-10" → "10/11/2026" untuk label filter (format tanggal yang dipakai di seluruh aplikasi). */
+export function formatFilterDate(iso: string | null | undefined): string {
+  if (!iso) return '...'
+  const [y, m, d] = iso.split('-')
+  return y && m && d ? `${d}/${m}/${y}` : iso
+}
+
+export function isDateFilterActive(filters: Pick<CustomerFilterParams, 'dateRange' | 'dateFrom' | 'dateTo'>): boolean {
+  const bounds = resolvePurchaseDateBounds(filters.dateRange, filters.dateFrom, filters.dateTo)
+  return Boolean(bounds.from || bounds.to)
+}
+
 export function parseCustomerFilterParams(
   raw: Record<string, string | string[] | undefined | null>
 ): CustomerFilterParams {
   const get = (key: string) => {
     const v = raw[key]
     return typeof v === 'string' ? v.trim() : ''
+  }
+
+  const rawDateFrom = cleanDateStr(get('dateFrom'))
+  const rawDateTo = cleanDateStr(get('dateTo'))
+  let dateRange = get('dateRange') || 'all'
+  if (dateRange === 'all' && (rawDateFrom || rawDateTo)) {
+    dateRange = 'custom'
   }
 
   return {
@@ -57,6 +165,9 @@ export function parseCustomerFilterParams(
     batteryBrand: get('batteryBrand'),
     batteryType: get('batteryType'),
     tradeIn: get('tradeIn') || 'all',
+    dateRange,
+    dateFrom: rawDateFrom,
+    dateTo: rawDateTo,
   }
 }
 
@@ -70,7 +181,8 @@ export function hasAdvancedFilters(filters: CustomerFilterParams): boolean {
       filters.warrantyMonths ||
       filters.batteryBrand ||
       filters.batteryType ||
-      (filters.tradeIn && filters.tradeIn !== 'all')
+      (filters.tradeIn && filters.tradeIn !== 'all') ||
+      isDateFilterActive(filters)
   )
 }
 
@@ -94,6 +206,7 @@ export function countActiveAdvancedFilters(filters: CustomerFilterParams): numbe
   if (filters.batteryBrand) count++
   if (filters.batteryType) count++
   if (filters.tradeIn && filters.tradeIn !== 'all') count++
+  if (isDateFilterActive(filters)) count++
   return count
 }
 
@@ -118,6 +231,13 @@ export function buildCustomerFilterQueryString(
   if (merged.batteryBrand) params.set('batteryBrand', merged.batteryBrand)
   if (merged.batteryType) params.set('batteryType', merged.batteryType)
   if (merged.tradeIn && merged.tradeIn !== 'all') params.set('tradeIn', merged.tradeIn)
+  if (merged.dateRange && merged.dateRange !== 'all') {
+    params.set('dateRange', merged.dateRange)
+    if (merged.dateRange === 'custom') {
+      if (merged.dateFrom) params.set('dateFrom', merged.dateFrom)
+      if (merged.dateTo) params.set('dateTo', merged.dateTo)
+    }
+  }
   if (overrides.page && overrides.page > 1) params.set('page', String(overrides.page))
 
   return params.toString()
@@ -292,6 +412,14 @@ export function purchaseMatchesFilters(
     return false
   }
 
+  const dateBounds = resolvePurchaseDateBounds(filters.dateRange, filters.dateFrom, filters.dateTo, now)
+  if (dateBounds.from || dateBounds.to) {
+    const pDate = cleanStr(purchase.tanggal_pembelian).slice(0, 10)
+    if (!pDate) return false
+    if (dateBounds.from && pDate < dateBounds.from) return false
+    if (dateBounds.to && pDate > dateBounds.to) return false
+  }
+
   return true
 }
 
@@ -391,7 +519,8 @@ function customerMatchesFiltersJS(
       filters.warrantyMonths ||
       filters.batteryBrand ||
       filters.batteryType ||
-      (filters.tradeIn && filters.tradeIn !== 'all')
+      (filters.tradeIn && filters.tradeIn !== 'all') ||
+      isDateFilterActive(filters)
   )
 
   if (hasPurchaseFilter) {
@@ -490,9 +619,14 @@ function buildRpcSearchParams(
     rpcParams.p_battery_brand = filters.batteryBrand || null
     rpcParams.p_battery_type = filters.batteryType || null
     rpcParams.p_trade_in = filters.tradeIn || 'all'
-    // Hanya kirim p_model jika diisi, agar tetap kompatibel dengan migration 010 maupun 011
+    // Hanya kirim p_model / p_date_from / p_date_to jika diisi, agar tetap kompatibel dengan migration 010/011/012
     if (filters.model) {
       rpcParams.p_model = filters.model
+    }
+    const dateBounds = resolvePurchaseDateBounds(filters.dateRange, filters.dateFrom, filters.dateTo)
+    if (dateBounds.from || dateBounds.to) {
+      rpcParams.p_date_from = dateBounds.from
+      rpcParams.p_date_to = dateBounds.to
     }
   }
 
@@ -521,7 +655,7 @@ export async function searchCustomersPaged(
     return { customers, totalCount, error: null }
   }
 
-  // Fallback jika migration 010/011 belum dijalankan di Supabase namun filter lanjutan dipakai
+  // Fallback jika migration 010–012 belum dijalankan di Supabase namun filter lanjutan dipakai
   const isMissingRpcSignature =
     useAdvancedRpc &&
     (searchError.code === 'PGRST202' ||

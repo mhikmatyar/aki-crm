@@ -63,7 +63,7 @@ export default async function CustomersPage({ searchParams }: PageProps) {
 
       {searchError && (
         <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
-          Gagal memuat data customer. Pastikan migration 009/010 sudah dijalankan di Supabase.
+          Gagal memuat data customer. Pastikan migration 009–012 sudah dijalankan di Supabase.
         </div>
       )}
 

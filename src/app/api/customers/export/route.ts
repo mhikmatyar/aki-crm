@@ -4,6 +4,7 @@ import { getWarrantyStatus } from '@/lib/utils'
 import {
   fetchAllFilteredCustomers,
   hasAnyActiveFilters,
+  isDateFilterActive,
   parseCustomerFilterParams,
   purchaseMatchesFilters,
 } from '@/lib/customer-search'
@@ -59,7 +60,8 @@ export async function GET(request: Request) {
         filters.warrantyMonths ||
         filters.batteryBrand ||
         filters.batteryType ||
-        (filters.tradeIn && filters.tradeIn !== 'all')
+        (filters.tradeIn && filters.tradeIn !== 'all') ||
+        isDateFilterActive(filters)
     )
     const brandNorm = filters.brand.toLowerCase()
     const modelNorm = filters.model.toLowerCase()
