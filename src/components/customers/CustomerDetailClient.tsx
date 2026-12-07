@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ChevronLeft, ShieldAlert, Phone, User, Briefcase, MessageCircle } from 'lucide-react'
+import { ChevronLeft, Phone, User, Briefcase, MessageCircle, Pencil } from 'lucide-react'
 import { VehicleList } from '@/components/vehicle'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -30,6 +30,71 @@ export function CustomerDetailClient({
   const [isLoading, setIsLoading] = useState(!initialData)
   const [error, setError] = useState<string | null>(null)
   const [showInvoiceModal, setShowInvoiceModal] = useState(false)
+  const [isEditingProfile, setIsEditingProfile] = useState(false)
+  const [isSavingProfile, setIsSavingProfile] = useState(false)
+  const [profileError, setProfileError] = useState<string | null>(null)
+  const [profileForm, setProfileForm] = useState({
+    nama: initialData?.nama || '',
+    nomor_telp: initialData?.nomor_telp || '',
+    catatan_umum: initialData?.catatan_umum || '',
+    is_agen: Boolean(initialData?.is_agen),
+    detail_agen: initialData?.detail_agen || '',
+  })
+
+  const openEditProfile = () => {
+    if (!customer) return
+    setProfileForm({
+      nama: customer.nama || '',
+      nomor_telp: customer.nomor_telp || '',
+      catatan_umum: customer.catatan_umum || '',
+      is_agen: Boolean(customer.is_agen),
+      detail_agen: customer.detail_agen || '',
+    })
+    setProfileError(null)
+    setIsEditingProfile(true)
+  }
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!customer) return
+    setProfileError(null)
+
+    if (!profileForm.nama.trim()) {
+      setProfileError('Nama customer harus diisi')
+      return
+    }
+    if (!profileForm.nomor_telp.trim()) {
+      setProfileError('Nomor telepon harus diisi')
+      return
+    }
+
+    setIsSavingProfile(true)
+    try {
+      const res = await fetch(`/api/customer-profiles/${customer.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nama: profileForm.nama.trim(),
+          nomor_telp: profileForm.nomor_telp.trim(),
+          catatan_umum: profileForm.catatan_umum.trim(),
+          is_agen: profileForm.is_agen,
+          detail_agen: profileForm.is_agen ? profileForm.detail_agen.trim() : '',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal memperbarui data customer')
+      }
+
+      setCustomer((prev) => (prev ? { ...prev, ...data } : prev))
+      setIsEditingProfile(false)
+      router.refresh()
+    } catch (err: any) {
+      setProfileError(err.message || 'Gagal memperbarui data customer')
+    } finally {
+      setIsSavingProfile(false)
+    }
+  }
 
   const fetchCustomer = async () => {
     try {
@@ -151,36 +216,151 @@ export function CustomerDetailClient({
 
       {/* Customer Info */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle className="flex items-center gap-2">
             <User size={18} />
             Informasi Customer
           </CardTitle>
+          {!isEditingProfile && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={openEditProfile}
+              className="gap-1.5 text-xs"
+            >
+              <Pencil size={14} />
+              Edit Customer
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <p className="text-sm text-gray-600">Nama</p>
-              <p className="font-medium">{customer.nama}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">Nomor Telepon</p>
-              <p className="font-medium">{customer.nomor_telp}</p>
-            </div>
-          </div>
-          
-          {customer.is_agen && customer.detail_agen && (
-            <div className="pt-3 border-t">
-              <p className="text-sm text-gray-600">Detail Agen</p>
-              <p className="text-sm mt-1">{customer.detail_agen}</p>
-            </div>
-          )}
-          
-          {customer.catatan_umum && (
-            <div className="pt-3 border-t">
-              <p className="text-sm text-gray-600">Catatan Umum</p>
-              <p className="text-sm mt-1 whitespace-pre-wrap">{customer.catatan_umum}</p>
-            </div>
+          {isEditingProfile ? (
+            <form onSubmit={handleSaveProfile} className="space-y-4">
+              {profileError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2 rounded-lg">
+                  {profileError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="edit-nama" className="block text-sm font-medium text-gray-700 mb-1">
+                    Nama Customer <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="edit-nama"
+                    type="text"
+                    value={profileForm.nama}
+                    onChange={(e) => setProfileForm((prev) => ({ ...prev, nama: e.target.value }))}
+                    disabled={isSavingProfile}
+                    required
+                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-telp" className="block text-sm font-medium text-gray-700 mb-1">
+                    Nomor Telepon <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="edit-telp"
+                    type="tel"
+                    value={profileForm.nomor_telp}
+                    onChange={(e) => setProfileForm((prev) => ({ ...prev, nomor_telp: e.target.value }))}
+                    disabled={isSavingProfile}
+                    required
+                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="edit-catatan" className="block text-sm font-medium text-gray-700 mb-1">
+                  Catatan Customer
+                </label>
+                <textarea
+                  id="edit-catatan"
+                  rows={2}
+                  value={profileForm.catatan_umum}
+                  onChange={(e) => setProfileForm((prev) => ({ ...prev, catatan_umum: e.target.value }))}
+                  disabled={isSavingProfile}
+                  placeholder="Catatan umum customer..."
+                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="space-y-3">
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={profileForm.is_agen}
+                    onChange={(e) => setProfileForm((prev) => ({ ...prev, is_agen: e.target.checked }))}
+                    disabled={isSavingProfile}
+                    className="h-4 w-4 rounded border-gray-300"
+                  />
+                  Customer ini agen/dealer
+                </label>
+
+                {profileForm.is_agen && (
+                  <div>
+                    <label htmlFor="edit-detail-agen" className="block text-sm font-medium text-gray-700 mb-1">
+                      Detail Agen
+                    </label>
+                    <input
+                      id="edit-detail-agen"
+                      type="text"
+                      value={profileForm.detail_agen}
+                      onChange={(e) => setProfileForm((prev) => ({ ...prev, detail_agen: e.target.value }))}
+                      disabled={isSavingProfile}
+                      placeholder="Contoh: Bengkel Wijaya Motor"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 pt-2">
+                <Button type="submit" size="sm" disabled={isSavingProfile}>
+                  {isSavingProfile ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isSavingProfile}
+                  onClick={() => setIsEditingProfile(false)}
+                >
+                  Batal
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <p className="text-sm text-gray-600">Nama</p>
+                  <p className="font-medium">{customer.nama}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">Nomor Telepon</p>
+                  <p className="font-medium">{customer.nomor_telp}</p>
+                </div>
+              </div>
+
+              {customer.is_agen && customer.detail_agen && (
+                <div className="pt-3 border-t">
+                  <p className="text-sm text-gray-600">Detail Agen</p>
+                  <p className="text-sm mt-1">{customer.detail_agen}</p>
+                </div>
+              )}
+
+              {customer.catatan_umum && (
+                <div className="pt-3 border-t">
+                  <p className="text-sm text-gray-600">Catatan Umum</p>
+                  <p className="text-sm mt-1 whitespace-pre-wrap">{customer.catatan_umum}</p>
+                </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>

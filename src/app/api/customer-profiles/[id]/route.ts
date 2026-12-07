@@ -95,17 +95,43 @@ export async function PATCH(
 ) {
   try {
     const supabase = createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
     const idOrCode = params.id
     const body: Partial<CustomerProfileFormData> = await request.json()
     
     // Prepare update data (only include provided fields)
     const updateData: any = {}
     
-    if (body.nama !== undefined) updateData.nama = body.nama
-    if (body.nomor_telp !== undefined) updateData.nomor_telp = body.nomor_telp
-    if (body.catatan_umum !== undefined) updateData.catatan_umum = body.catatan_umum
-    if (body.is_agen !== undefined) updateData.is_agen = body.is_agen
-    if (body.detail_agen !== undefined) updateData.detail_agen = body.detail_agen
+    if (body.nama !== undefined) {
+      const trimmedNama = String(body.nama).trim()
+      if (!trimmedNama) {
+        return NextResponse.json({ error: 'Nama customer harus diisi' }, { status: 400 })
+      }
+      updateData.nama = trimmedNama
+    }
+    if (body.nomor_telp !== undefined) {
+      const trimmedTelp = String(body.nomor_telp).trim()
+      if (!trimmedTelp) {
+        return NextResponse.json({ error: 'Nomor telepon harus diisi' }, { status: 400 })
+      }
+      updateData.nomor_telp = trimmedTelp
+    }
+    if (body.catatan_umum !== undefined) {
+      updateData.catatan_umum = body.catatan_umum ? String(body.catatan_umum).trim() : null
+    }
+    if (body.is_agen !== undefined) {
+      updateData.is_agen = Boolean(body.is_agen)
+      if (!body.is_agen) {
+        updateData.detail_agen = null
+      }
+    }
+    if (body.detail_agen !== undefined && body.is_agen !== false) {
+      updateData.detail_agen = body.detail_agen ? String(body.detail_agen).trim() : null
+    }
     
     const { data, error } = await applyCustomerLookup(
       supabase.from('customer_profiles').update(updateData).select(),
