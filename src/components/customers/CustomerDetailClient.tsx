@@ -11,6 +11,9 @@ import { Badge } from '@/components/ui/badge'
 import type { CustomerWithVehicles } from '@/lib/types'
 import { getWarrantyStatus } from '@/lib/utils'
 import WAInvoiceModal from './WAInvoiceModal'
+import { customerHref } from '@/lib/customer-code'
+import { normalizePhone } from '@/lib/phone'
+import type { PhoneOwner } from '@/lib/phone-duplicate'
 
 interface CustomerDetailClientProps {
   customerId: string
@@ -40,6 +43,38 @@ export function CustomerDetailClient({
     is_agen: Boolean(initialData?.is_agen),
     detail_agen: initialData?.detail_agen || '',
   })
+
+  // Nomor baru tidak boleh milik customer lain (cek saat diketik)
+  const [phoneConflict, setPhoneConflict] = useState<PhoneOwner | null>(null)
+  const [checkingPhone, setCheckingPhone] = useState(false)
+  const editedPhoneNorm = normalizePhone(profileForm.nomor_telp)
+  const ownPhoneNorm = normalizePhone(customer?.nomor_telp)
+
+  useEffect(() => {
+    if (!isEditingProfile || !editedPhoneNorm || editedPhoneNorm === ownPhoneNorm) {
+      setPhoneConflict(null)
+      setCheckingPhone(false)
+      return
+    }
+    let cancelled = false
+    setCheckingPhone(true)
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/customer-profiles/lookup?phone=${encodeURIComponent(editedPhoneNorm)}`)
+        const data = await res.json()
+        const owner = res.ok ? data.customer : null
+        if (!cancelled) setPhoneConflict(owner && owner.id !== customer?.id ? owner : null)
+      } catch {
+        if (!cancelled) setPhoneConflict(null)
+      } finally {
+        if (!cancelled) setCheckingPhone(false)
+      }
+    }, 400)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [isEditingProfile, editedPhoneNorm, ownPhoneNorm, customer?.id])
 
   const openEditProfile = () => {
     if (!customer) return
@@ -83,6 +118,10 @@ export function CustomerDetailClient({
       })
       const data = await res.json()
       if (!res.ok) {
+        if (data.code === 'PHONE_EXISTS' && data.existing) {
+          setPhoneConflict(data.existing)
+          return
+        }
         throw new Error(data.error || 'Gagal memperbarui data customer')
       }
 
@@ -269,10 +308,30 @@ export function CustomerDetailClient({
                     onChange={(e) => setProfileForm((prev) => ({ ...prev, nomor_telp: e.target.value }))}
                     disabled={isSavingProfile}
                     required
-                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    aria-invalid={phoneConflict ? true : undefined}
+                    aria-describedby="edit-telp-status"
+                    className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${phoneConflict ? 'border-red-400' : 'border-gray-300'}`}
                   />
+                  <p id="edit-telp-status" className="mt-1 text-xs text-gray-500" aria-live="polite">
+                    {checkingPhone ? 'Mengecek nomor...' : ''}
+                  </p>
                 </div>
               </div>
+
+              {phoneConflict && (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  <p className="font-medium">
+                    Nomor ini sudah dipakai customer lain: {phoneConflict.nama}
+                  </p>
+                  <p className="mt-0.5">
+                    Satu nomor hanya untuk satu customer. Pakai nomor lain, atau{' '}
+                    <Link href={customerHref(phoneConflict)} className="font-semibold underline hover:text-red-900">
+                      buka data {phoneConflict.nama}
+                    </Link>
+                    {' '}kalau ternyata orangnya sama.
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label htmlFor="edit-catatan" className="block text-sm font-medium text-gray-700 mb-1">
@@ -320,7 +379,7 @@ export function CustomerDetailClient({
               </div>
 
               <div className="flex items-center gap-2 pt-2">
-                <Button type="submit" size="sm" disabled={isSavingProfile}>
+                <Button type="submit" size="sm" disabled={isSavingProfile || Boolean(phoneConflict) || checkingPhone}>
                   {isSavingProfile ? 'Menyimpan...' : 'Simpan Perubahan'}
                 </Button>
                 <Button
@@ -328,7 +387,10 @@ export function CustomerDetailClient({
                   variant="outline"
                   size="sm"
                   disabled={isSavingProfile}
-                  onClick={() => setIsEditingProfile(false)}
+                  onClick={() => {
+                    setIsEditingProfile(false)
+                    setPhoneConflict(null)
+                  }}
                 >
                   Batal
                 </Button>
