@@ -1,8 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { customerHref } from '@/lib/customer-code'
+import type { PhoneOwner } from '@/lib/phone-duplicate'
 import { VehicleBrandModelFields } from '@/components/vehicle/VehicleBrandModelFields'
 
 interface CustomerFormProps {
@@ -20,6 +22,13 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
   const [branches, setBranches] = useState<Branch[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [phoneOwner, setPhoneOwner] = useState<PhoneOwner | null>(null)
+  const errorRef = useRef<HTMLDivElement>(null)
+
+  // Pesan error ada di atas form; tombol Simpan di bawah. Gulir ke pesan supaya terlihat.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [error])
 
   const [form, setForm] = useState({
     nama: '',
@@ -71,7 +80,9 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
     const data = await res.json()
 
     if (!res.ok) {
-      throw new Error(data.error || 'Gagal menyimpan data.')
+      const err = new Error(data.error || 'Gagal menyimpan data.') as Error & { existing?: PhoneOwner }
+      if (data.code === 'PHONE_EXISTS' && data.existing) err.existing = data.existing
+      throw err
     }
 
     return data
@@ -81,6 +92,7 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
     event.preventDefault()
     setLoading(true)
     setError(null)
+    setPhoneOwner(null)
 
     try {
       const finalMerekMobil =
@@ -134,6 +146,7 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
       router.refresh()
     } catch (err: any) {
       setError(err.message || 'Gagal menyimpan customer.')
+      setPhoneOwner(err.existing ?? null)
       setLoading(false)
     }
   }
@@ -146,8 +159,19 @@ export default function CustomerForm({ userId }: CustomerFormProps) {
   return (
     <form onSubmit={handleSubmit} className="space-y-8">
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-3">
+        <div ref={errorRef} role="alert" className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-3">
           {error}
+          {phoneOwner && (
+            <div className="mt-2">
+              <Link
+                href={customerHref(phoneOwner)}
+                className="font-semibold text-red-800 underline hover:text-red-900"
+              >
+                Buka data {phoneOwner.nama} →
+              </Link>
+              <span className="text-red-600"> lalu tambahkan pembelian dari halaman itu.</span>
+            </div>
+          )}
         </div>
       )}
 

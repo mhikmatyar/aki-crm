@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import type { CustomerProfileFormData } from '@/lib/types'
 import { applyCustomerLookup } from '@/lib/customer-code'
+import { findPhoneOwner, isPhoneUniqueViolation, phoneTakenResponse } from '@/lib/phone-duplicate'
 
 export const dynamic = 'force-dynamic'
 
@@ -133,13 +134,32 @@ export async function PATCH(
       updateData.detail_agen = body.detail_agen ? String(body.detail_agen).trim() : null
     }
     
+    // 1 nomor = 1 customer: nomor baru tidak boleh milik customer lain
+    if (updateData.nomor_telp !== undefined) {
+      const { data: current, error: currentError } = await applyCustomerLookup(
+        supabase.from('customer_profiles').select('id'),
+        idOrCode
+      ).maybeSingle()
+      if (currentError) throw currentError
+      if (!current) {
+        return NextResponse.json({ error: 'Customer profile not found' }, { status: 404 })
+      }
+      const owner = await findPhoneOwner(supabase, updateData.nomor_telp, current.id)
+      if (owner) {
+        return phoneTakenResponse(owner)
+      }
+    }
+
     const { data, error } = await applyCustomerLookup(
       supabase.from('customer_profiles').update(updateData).select(),
       idOrCode
     )
       .single()
-    
+
     if (error) {
+      if (isPhoneUniqueViolation(error)) {
+        return phoneTakenResponse(await findPhoneOwner(supabase, updateData.nomor_telp))
+      }
       if (error.code === 'PGRST116') {
         return NextResponse.json(
           { error: 'Customer profile not found' },

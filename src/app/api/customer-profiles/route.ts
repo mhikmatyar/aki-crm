@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import type { CustomerProfile, CustomerProfileFormData } from '@/lib/types'
+import { findPhoneOwner, isPhoneUniqueViolation, phoneTakenResponse } from '@/lib/phone-duplicate'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,7 +66,13 @@ export async function POST(request: Request) {
     
     // Get current user
     const { data: { user } } = await supabase.auth.getUser()
-    
+
+    // 1 nomor = 1 customer
+    const owner = await findPhoneOwner(supabase, body.nomor_telp)
+    if (owner) {
+      return phoneTakenResponse(owner)
+    }
+
     // Prepare data
     const profileData = {
       nama: body.nama,
@@ -83,6 +90,9 @@ export async function POST(request: Request) {
       .single()
     
     if (error) {
+      if (isPhoneUniqueViolation(error)) {
+        return phoneTakenResponse(await findPhoneOwner(supabase, body.nomor_telp))
+      }
       console.error('Error creating customer profile:', error)
       return NextResponse.json(
         { error: 'Failed to create customer profile' },
