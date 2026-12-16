@@ -9,7 +9,8 @@
     "lint": "next lint",
     "backup": "node scripts/backup-db.js",
     "cleanse:brands": "node scripts/cleanse-brands.js",
-    "report:dobel": "node scripts/report-duplicate-phones.js"
+    "report:dobel": "node scripts/report-duplicate-phones.js",
+    "merge:dobel": "node scripts/merge-duplicate-phones.js"
   },
   "dependencies": {
     "next": "14.2.5",
