@@ -54,6 +54,10 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const supabase = createClient()
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser()
+    if (authError || !authUser) {
+      return NextResponse.json({ error: 'Silakan login terlebih dahulu' }, { status: 401 })
+    }
     const body: VehicleFormData = await request.json()
 
     // Validation
