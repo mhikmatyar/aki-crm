@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ChevronLeft, Phone, User, Briefcase, MessageCircle, Pencil } from 'lucide-react'
@@ -10,7 +10,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import type { CustomerWithVehicles } from '@/lib/types'
 import { getWarrantyStatus } from '@/lib/utils'
-import WAInvoiceModal from './WAInvoiceModal'
+import InvoiceModal from '@/components/invoice/InvoiceModal'
+import { invoiceInfoByPurchase, type InvoiceRecord } from '@/lib/invoice'
 import { customerHref } from '@/lib/customer-code'
 import { normalizePhone } from '@/lib/phone'
 import type { PhoneOwner } from '@/lib/phone-duplicate'
@@ -33,6 +34,9 @@ export function CustomerDetailClient({
   const [isLoading, setIsLoading] = useState(!initialData)
   const [error, setError] = useState<string | null>(null)
   const [showInvoiceModal, setShowInvoiceModal] = useState(false)
+  // Purchase whose invoice the modal opens; null = the latest purchase
+  const [invoicePurchaseId, setInvoicePurchaseId] = useState<string | null>(null)
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([])
   const [isEditingProfile, setIsEditingProfile] = useState(false)
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [profileError, setProfileError] = useState<string | null>(null)
@@ -135,6 +139,35 @@ export function CustomerDetailClient({
     }
   }
 
+  const loadInvoices = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/customer-profiles/${customerId}/invoices`)
+      if (!res.ok) return
+      const json = await res.json()
+      setInvoices(json.invoices || [])
+    } catch {
+      // The cards then show "Belum ada invoice"; nothing else depends on it.
+    }
+  }, [customerId])
+
+  useEffect(() => {
+    loadInvoices()
+  }, [loadInvoices])
+
+  const invoiceInfo = useMemo(
+    () =>
+      invoiceInfoByPurchase(
+        invoices,
+        (customer?.vehicles || []).flatMap((v) => v.purchases || [])
+      ),
+    [invoices, customer]
+  )
+
+  const openInvoice = (purchaseId: string | null) => {
+    setInvoicePurchaseId(purchaseId)
+    setShowInvoiceModal(true)
+  }
+
   const fetchCustomer = async () => {
     try {
       setIsLoading(true)
@@ -147,6 +180,7 @@ export function CustomerDetailClient({
       
       const data = await res.json()
       setCustomer(data)
+      loadInvoices()
     } catch (err: any) {
       setError(err.message || 'Failed to load customer')
     } finally {
@@ -237,7 +271,7 @@ export function CustomerDetailClient({
           <div className="flex items-center gap-2 flex-wrap">
             <Button
               type="button"
-              onClick={() => setShowInvoiceModal(true)}
+              onClick={() => openInvoice(null)}
               className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1.5"
               size="sm"
             >
@@ -497,6 +531,8 @@ export function CustomerDetailClient({
         vehicles={customer.vehicles || []}
         onRefresh={fetchCustomer}
         isSuperAdmin={isSuperAdmin}
+        invoiceInfo={invoiceInfo}
+        onOpenInvoice={(purchaseId) => openInvoice(purchaseId)}
       />
 
       {/* Statistics Summary */}
@@ -531,25 +567,22 @@ export function CustomerDetailClient({
         </Card>
       </div>
 
-      {showInvoiceModal && customer && (() => {
-        const latestPurchase = customer.vehicles?.flatMap((v) =>
-          (v.purchases || []).map((p) => ({ ...p, vehicle: v }))
-        ).sort((a, b) => new Date(b.tanggal_pembelian).getTime() - new Date(a.tanggal_pembelian).getTime())[0]
-
-        return (
-          <WAInvoiceModal
-            customer={{
-              id: customer.id,
-              nama: customer.nama,
-              nomor_telp: customer.nomor_telp,
-              kode_customer: (customer as any).kode_customer,
-            }}
-            purchase={latestPurchase || null}
-            currentUserId={currentUserId}
-            onClose={() => setShowInvoiceModal(false)}
-          />
-        )
-      })()}
+      {showInvoiceModal && customer && (
+        <InvoiceModal
+          customer={{
+            id: customer.id,
+            nama: customer.nama,
+            nomor_telp: customer.nomor_telp,
+            kode_customer: (customer as any).kode_customer,
+          }}
+          purchaseId={invoicePurchaseId}
+          currentUserId={currentUserId}
+          onClose={() => {
+            setShowInvoiceModal(false)
+            loadInvoices()
+          }}
+        />
+      )}
     </div>
   )
 }

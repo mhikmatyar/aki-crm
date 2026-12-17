@@ -6,15 +6,19 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { PurchaseHistory } from '@/components/purchase'
 import { VehicleForm } from './VehicleForm'
 import type { Vehicle, VehicleFormData, VehicleWithPurchases } from '@/lib/types'
+import type { PurchaseInvoiceInfo } from '@/lib/invoice'
 
 interface VehicleListProps {
   customerId: string
   vehicles: VehicleWithPurchases[]
   onRefresh: () => void
   isSuperAdmin?: boolean
+  /** Invoice per purchase id (B5) */
+  invoiceInfo?: Record<string, PurchaseInvoiceInfo>
+  onOpenInvoice?: (purchaseId: string) => void
 }
 
-export function VehicleList({ customerId, vehicles, onRefresh, isSuperAdmin }: VehicleListProps) {
+export function VehicleList({ customerId, vehicles, onRefresh, isSuperAdmin, invoiceInfo, onOpenInvoice }: VehicleListProps) {
   const [showForm, setShowForm] = useState(false)
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null)
   const [isDeleting, setIsDeleting] = useState<string | null>(null)
@@ -54,7 +58,17 @@ export function VehicleList({ customerId, vehicles, onRefresh, isSuperAdmin }: V
   }
 
   const handleDelete = async (vehicleId: string) => {
-    if (!confirm('Hapus kendaraan ini? Semua riwayat pembelian aki akan ikut terhapus.')) {
+    const vehicle = vehicles.find((v) => v.id === vehicleId)
+    const invoiceCodes = Array.from(new Set(
+      (vehicle?.purchases || [])
+        .map((p) => invoiceInfo?.[p.id])
+        .filter((info) => info && info.status !== 'batal')
+        .map((info) => info!.invoice_number)
+    ))
+    const invoiceNote = invoiceCodes.length
+      ? `\n\nInvoice ${invoiceCodes.join(', ')} akan ikut DIBATALKAN.`
+      : ''
+    if (!confirm('Hapus kendaraan ini? Semua riwayat pembelian aki akan ikut terhapus.' + invoiceNote)) {
       return
     }
 
@@ -70,6 +84,8 @@ export function VehicleList({ customerId, vehicles, onRefresh, isSuperAdmin }: V
         throw new Error(error.error || 'Failed to delete vehicle')
       }
 
+      const result = await res.json().catch(() => ({}))
+      if (result.warning) alert(result.warning)
       onRefresh()
     } catch (error: any) {
       alert(error.message)
@@ -161,6 +177,8 @@ export function VehicleList({ customerId, vehicles, onRefresh, isSuperAdmin }: V
                         purchases={vehicle.purchases || []}
                         onRefresh={onRefresh}
                         isSuperAdmin={isSuperAdmin}
+                        invoiceInfo={invoiceInfo}
+                        onOpenInvoice={onOpenInvoice}
                       />
                     </div>
                   </div>

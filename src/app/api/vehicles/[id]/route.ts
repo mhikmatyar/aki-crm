@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import type { VehicleFormData } from '@/lib/types'
 import { ensureVehicleModelInMaster } from '@/lib/vehicle-models-server'
+import { activeInvoicesForPurchases, revokeInvoices } from '@/lib/invoice-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -149,12 +150,16 @@ export async function DELETE(
     }
 
     const { id } = params
-    
+
+    // Purchases go with the vehicle: cancel the invoices that hold them.
+    const { data: purchases } = await supabase.from('vehicle_purchases').select('id').eq('vehicle_id', id)
+    const activeInvoices = await activeInvoicesForPurchases(supabase, (purchases || []).map((p) => p.id))
+
     const { error } = await supabase
       .from('vehicles')
       .delete()
       .eq('id', id)
-    
+
     if (error) {
       console.error('Error deleting vehicle:', error)
       return NextResponse.json(
@@ -162,8 +167,24 @@ export async function DELETE(
         { status: 500 }
       )
     }
-    
-    return NextResponse.json({ message: 'Vehicle deleted successfully' })
+
+    let invoiceWarning: string | null = null
+    if (activeInvoices.length > 0) {
+      try {
+        await revokeInvoices(activeInvoices.map((inv) => inv.id), user.id, 'Kendaraan dihapus')
+      } catch (revokeError) {
+        console.error('Error cancelling invoice after vehicle delete:', revokeError)
+        invoiceWarning = `Kendaraan terhapus, tetapi invoice ${activeInvoices
+          .map((inv) => inv.invoice_number)
+          .join(', ')} gagal dibatalkan otomatis.`
+      }
+    }
+
+    return NextResponse.json({
+      message: 'Vehicle deleted successfully',
+      revoked_invoices: invoiceWarning ? [] : activeInvoices.map((inv) => inv.invoice_number),
+      warning: invoiceWarning,
+    })
   } catch (error) {
     console.error('Unexpected error:', error)
     return NextResponse.json(

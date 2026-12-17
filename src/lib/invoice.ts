@@ -202,3 +202,77 @@ export function buildInvoiceDocWAMessage(inv: InvoiceDoc, publicUrl?: string | n
   lines.push('', 'Simpan pesan ini sebagai bukti garansi yang sah. Terima kasih! 😊')
   return lines.join('\n')
 }
+
+// ------------------------------------------------------------
+// Invoice shown on each purchase card (customer detail)
+// ------------------------------------------------------------
+
+export interface PurchaseInvoiceInfo {
+  invoice_id: string
+  invoice_number: string
+  status: InvoiceStatus
+  /** The purchase was edited after the invoice copied its data. */
+  changed: boolean
+}
+
+interface PurchaseLike {
+  id: string
+  merek_aki: string
+  tipe_aki: string
+  harga_beli: number
+  tanggal_pembelian: string
+  durasi_garansi_bulan: number
+  tukar_tambah: boolean
+}
+
+function itemDiffers(item: InvoiceItemRecord, p: PurchaseLike): boolean {
+  return (
+    item.merek_aki !== p.merek_aki ||
+    item.tipe_aki !== p.tipe_aki ||
+    Number(item.harga) !== Number(p.harga_beli) ||
+    item.tanggal_pembelian !== p.tanggal_pembelian ||
+    Number(item.durasi_garansi_bulan) !== Number(p.durasi_garansi_bulan) ||
+    Boolean(item.tukar_tambah) !== Boolean(p.tukar_tambah)
+  )
+}
+
+/**
+ * For each purchase: its active invoice, or else its latest cancelled one.
+ * Purchases that never had an invoice are left out of the map.
+ */
+export function invoiceInfoByPurchase(
+  invoices: InvoiceRecord[],
+  purchases: PurchaseLike[]
+): Record<string, PurchaseInvoiceInfo> {
+  const byId = new Map(purchases.map((p) => [p.id, p]))
+  const result: Record<string, PurchaseInvoiceInfo> = {}
+  // invoices arrive newest first; the active one wins over cancelled ones
+  for (const inv of invoices) {
+    const status = invoiceStatus(inv)
+    for (const item of inv.invoice_items) {
+      if (!item.vehicle_purchase_id) continue
+      const purchase = byId.get(item.vehicle_purchase_id)
+      if (!purchase) continue
+      const current = result[item.vehicle_purchase_id]
+      if (current && (current.status !== 'batal' || status === 'batal')) continue
+      result[item.vehicle_purchase_id] = {
+        invoice_id: inv.id,
+        invoice_number: inv.invoice_number,
+        status,
+        changed: status !== 'batal' && itemDiffers(item, purchase),
+      }
+    }
+  }
+  return result
+}
+
+/** Supabase select for an invoice with its items. */
+export const INVOICE_SELECT = `
+  id, invoice_number, public_token, customer_profile_id, customer_nama, customer_telp,
+  tanggal, total, sent_at, send_count, revoked_at, created_at,
+  invoice_items (
+    id, invoice_id, vehicle_purchase_id, position,
+    jenis_mobil, merek_mobil, plat_nomor, merek_aki, tipe_aki, harga,
+    tanggal_pembelian, durasi_garansi_bulan, tukar_tambah
+  )
+`

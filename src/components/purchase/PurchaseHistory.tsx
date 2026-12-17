@@ -8,15 +8,18 @@ import { Badge } from '@/components/ui/badge'
 import { PurchaseForm } from './PurchaseForm'
 import type { VehiclePurchase, VehiclePurchaseFormData } from '@/lib/types'
 import { getWarrantyStatus } from '@/lib/utils'
+import { INVOICE_STATUS_LABEL, type PurchaseInvoiceInfo } from '@/lib/invoice'
 
 interface PurchaseHistoryProps {
   vehicleId: string
   purchases: VehiclePurchase[]
   onRefresh: () => void
   isSuperAdmin?: boolean
+  invoiceInfo?: Record<string, PurchaseInvoiceInfo>
+  onOpenInvoice?: (purchaseId: string) => void
 }
 
-export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin }: PurchaseHistoryProps) {
+export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin, invoiceInfo, onOpenInvoice }: PurchaseHistoryProps) {
   const [showForm, setShowForm] = useState(false)
   const [editingPurchase, setEditingPurchase] = useState<VehiclePurchase | null>(null)
   const [isDeleting, setIsDeleting] = useState<string | null>(null)
@@ -56,7 +59,11 @@ export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin 
   }
 
   const handleDelete = async (purchaseId: string) => {
-    if (!confirm('Hapus data pembelian ini?')) {
+    const info = invoiceInfo?.[purchaseId]
+    const invoiceNote = info && info.status !== 'batal'
+      ? `\n\nPembelian ini ada di invoice ${info.invoice_number}. Invoice itu akan ikut DIBATALKAN.`
+      : ''
+    if (!confirm('Hapus data pembelian ini?' + invoiceNote)) {
       return
     }
 
@@ -72,6 +79,8 @@ export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin 
         throw new Error(error.error || 'Failed to delete purchase')
       }
 
+      const result = await res.json().catch(() => ({}))
+      if (result.warning) alert(result.warning)
       onRefresh()
     } catch (error: any) {
       alert(error.message)
@@ -165,8 +174,19 @@ export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin 
                           <p className="text-sm font-semibold text-gray-900">
                             Rp {purchase.harga_beli.toLocaleString('id-ID')}
                           </p>
+                          {onOpenInvoice && <InvoiceLine info={invoiceInfo?.[purchase.id]} />}
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {onOpenInvoice && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => onOpenInvoice(purchase.id)}
+                              className="border-green-300 text-green-700 hover:bg-green-50"
+                            >
+                              Invoice
+                            </Button>
+                          )}
                           <Link
                             href={`/claims/new?purchaseId=${purchase.id}`}
                             className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50"
@@ -221,6 +241,37 @@ export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin 
             )
           })}
         </div>
+      )}
+    </div>
+  )
+}
+
+const INVOICE_BADGE: Record<PurchaseInvoiceInfo['status'], string> = {
+  belum: 'bg-amber-100 text-amber-800',
+  terkirim: 'bg-green-100 text-green-800',
+  batal: 'bg-red-100 text-red-800',
+}
+
+function InvoiceLine({ info }: { info?: PurchaseInvoiceInfo }) {
+  if (!info) {
+    return <p className="text-xs text-gray-500">Belum ada invoice</p>
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="text-gray-600">Invoice</span>
+      <span className={`font-semibold ${info.status === 'batal' ? 'text-gray-500 line-through' : 'text-gray-900'}`}>
+        {info.invoice_number}
+      </span>
+      <span className={`px-2 py-0.5 rounded-full font-semibold ${INVOICE_BADGE[info.status]}`}>
+        {INVOICE_STATUS_LABEL[info.status]}
+      </span>
+      {info.changed && (
+        <span
+          className="px-2 py-0.5 rounded-full font-semibold bg-orange-100 text-orange-800"
+          title="Data pembelian diedit setelah invoice dibuat. Invoice masih memakai data lama."
+        >
+          Data pembelian berubah
+        </span>
       )}
     </div>
   )

@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import type { VehiclePurchaseFormData } from '@/lib/types'
+import { activeInvoicesForPurchases, revokeInvoices } from '@/lib/invoice-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -139,12 +140,16 @@ export async function DELETE(
     }
 
     const { id } = params
-    
+
+    // Invoices holding this purchase are found before the delete (the delete
+    // clears the link on the invoice item) and cancelled after it.
+    const activeInvoices = await activeInvoicesForPurchases(supabase, [id])
+
     const { error } = await supabase
       .from('vehicle_purchases')
       .delete()
       .eq('id', id)
-    
+
     if (error) {
       console.error('Error deleting purchase:', error)
       return NextResponse.json(
@@ -152,8 +157,24 @@ export async function DELETE(
         { status: 500 }
       )
     }
-    
-    return NextResponse.json({ message: 'Purchase deleted successfully' })
+
+    let invoiceWarning: string | null = null
+    if (activeInvoices.length > 0) {
+      try {
+        await revokeInvoices(activeInvoices.map((inv) => inv.id), user.id, 'Pembelian dihapus')
+      } catch (revokeError: any) {
+        console.error('Error cancelling invoice after purchase delete:', revokeError)
+        invoiceWarning = `Pembelian terhapus, tetapi invoice ${activeInvoices
+          .map((inv) => inv.invoice_number)
+          .join(', ')} gagal dibatalkan otomatis.`
+      }
+    }
+
+    return NextResponse.json({
+      message: 'Purchase deleted successfully',
+      revoked_invoices: invoiceWarning ? [] : activeInvoices.map((inv) => inv.invoice_number),
+      warning: invoiceWarning,
+    })
   } catch (error) {
     console.error('Unexpected error:', error)
     return NextResponse.json(

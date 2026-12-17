@@ -1,19 +1,44 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { applyCustomerLookup } from '@/lib/customer-code'
-import type { InvoiceRecord } from '@/lib/invoice'
+import { INVOICE_SELECT, type InvoiceRecord } from '@/lib/invoice'
 
 export const dynamic = 'force-dynamic'
 
-const INVOICE_SELECT = `
-  id, invoice_number, public_token, customer_profile_id, customer_nama, customer_telp,
-  tanggal, total, sent_at, send_count, revoked_at, created_at,
-  invoice_items (
-    id, invoice_id, vehicle_purchase_id, position,
-    jenis_mobil, merek_mobil, plat_nomor, merek_aki, tipe_aki, harga,
-    tanggal_pembelian, durasi_garansi_bulan, tukar_tambah
-  )
-`
+/**
+ * GET /api/customer-profiles/:id/invoices
+ * Every invoice of the customer, newest first. Creates nothing.
+ */
+export async function GET(_request: Request, { params }: { params: { id: string } }) {
+  try {
+    const supabase = createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Silakan login terlebih dahulu' }, { status: 401 })
+    }
+
+    const { data: customer, error: customerError } = await applyCustomerLookup(
+      supabase.from('customer_profiles').select('id'),
+      params.id
+    ).maybeSingle()
+    if (customerError) throw customerError
+    if (!customer) {
+      return NextResponse.json({ error: 'Customer tidak ditemukan' }, { status: 404 })
+    }
+
+    const { data: invoices, error } = await supabase
+      .from('invoices')
+      .select(INVOICE_SELECT)
+      .eq('customer_profile_id', customer.id)
+      .order('created_at', { ascending: false })
+    if (error) throw error
+
+    return NextResponse.json({ invoices: (invoices || []) as unknown as InvoiceRecord[] })
+  } catch (error: any) {
+    console.error('Invoice list error:', error)
+    return NextResponse.json({ error: error?.message || 'Gagal memuat invoice' }, { status: 500 })
+  }
+}
 
 /**
  * POST /api/customer-profiles/:id/invoices   body: { purchase_id?: string }
