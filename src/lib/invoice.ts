@@ -1,4 +1,5 @@
 import { addMonths, format, parseISO } from 'date-fns'
+import { id as idLocale } from 'date-fns/locale'
 
 /**
  * Store details printed on every invoice.
@@ -96,4 +97,108 @@ export function itemKendaraan(item: InvoiceDocItem): string {
     .map((s) => s!.trim())
     .join(' ')
   return [mobil || null, item.plat_nomor?.trim() || null].filter(Boolean).join(' · ') || '-'
+}
+
+// ------------------------------------------------------------
+// Invoice rows as stored (tables invoices / invoice_items)
+// ------------------------------------------------------------
+
+export interface InvoiceItemRecord extends InvoiceDocItem {
+  invoice_id: string
+  vehicle_purchase_id: string | null
+  position: number
+}
+
+export interface InvoiceRecord {
+  id: string
+  invoice_number: string
+  public_token: string
+  customer_profile_id: string
+  customer_nama: string
+  customer_telp: string | null
+  tanggal: string
+  total: number
+  sent_at: string | null
+  send_count: number
+  revoked_at: string | null
+  created_at: string
+  invoice_items: InvoiceItemRecord[]
+}
+
+export type InvoiceStatus = 'belum' | 'terkirim' | 'batal'
+
+export function invoiceStatus(inv: Pick<InvoiceRecord, 'revoked_at' | 'send_count'>): InvoiceStatus {
+  if (inv.revoked_at) return 'batal'
+  return inv.send_count > 0 ? 'terkirim' : 'belum'
+}
+
+export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
+  belum: 'Belum dikirim',
+  terkirim: 'Terkirim',
+  batal: 'Dibatalkan',
+}
+
+export function toInvoiceDoc(inv: InvoiceRecord, kodeCustomer?: string | null, publicUrl?: string | null): InvoiceDoc {
+  return {
+    invoice_number: inv.invoice_number,
+    tanggal: inv.tanggal,
+    total: Number(inv.total) || 0,
+    customer_nama: inv.customer_nama,
+    customer_telp: inv.customer_telp,
+    kode_customer: kodeCustomer ?? null,
+    revoked_at: inv.revoked_at,
+    public_url: publicUrl ?? null,
+    items: [...inv.invoice_items]
+      .sort((a, b) => a.position - b.position)
+      .map((it) => ({ ...it, harga: Number(it.harga) || 0 })),
+  }
+}
+
+/** "20 Nov 2026" */
+function tanggalPanjang(date: string): string {
+  try {
+    return format(parseISO(date), 'd MMM yyyy', { locale: idLocale })
+  } catch {
+    return '-'
+  }
+}
+
+/**
+ * WhatsApp text for an invoice. One numbered block per item, total at the
+ * end. publicUrl (B7) adds the "lihat / unduh" line when given.
+ */
+export function buildInvoiceDocWAMessage(inv: InvoiceDoc, publicUrl?: string | null): string {
+  const toko = INVOICE_STORE.nama
+  const lines: string[] = [
+    `*INVOICE ${inv.invoice_number} · ${toko.toUpperCase()}*`,
+    `Halo Kak *${inv.customer_nama}*, terima kasih telah berbelanja di *${toko}*! 🙏`,
+    '',
+    `📅 *Tanggal*: ${tanggalPanjang(inv.tanggal)}`,
+    '',
+  ]
+
+  inv.items.forEach((it, i) => {
+    const mobil = [it.merek_mobil, it.jenis_mobil].filter((s) => s && s.trim() && s.trim() !== '-').join(' ') || 'Kendaraan'
+    const plat = it.plat_nomor?.trim() ? ` (${it.plat_nomor.trim()})` : ''
+    const prefix = inv.items.length > 1 ? `${i + 1}. ` : ''
+    const indent = inv.items.length > 1 ? '    ' : ''
+    lines.push(`${prefix}🚗 ${mobil}${plat}`)
+    lines.push(`${indent}🔋 *${it.merek_aki} ${it.tipe_aki}* · Rp ${formatAngka(it.harga)}`)
+    lines.push(
+      `${indent}🛡️ Garansi ${it.durasi_garansi_bulan} bln` +
+        (it.durasi_garansi_bulan > 0
+          ? ` (s.d. ${tanggalPanjang(format(addMonths(parseISO(it.tanggal_pembelian), it.durasi_garansi_bulan), 'yyyy-MM-dd'))})`
+          : '') +
+        (it.tukar_tambah ? ' · Tukar tambah' : '')
+    )
+  })
+
+  lines.push('', `💰 *Total*: Rp ${formatAngka(inv.total)}`)
+
+  if (publicUrl) {
+    lines.push('', '📄 Lihat / unduh invoice:', publicUrl)
+  }
+
+  lines.push('', 'Simpan pesan ini sebagai bukti garansi yang sah. Terima kasih! 😊')
+  return lines.join('\n')
 }

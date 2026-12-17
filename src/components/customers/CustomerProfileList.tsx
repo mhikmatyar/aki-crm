@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import Pagination from '@/components/ui/Pagination'
 import { customerHref } from '@/lib/customer-code'
 import { getWarrantyStatus } from '@/lib/utils'
-import WAInvoiceModal from './WAInvoiceModal'
+import InvoiceModal from '@/components/invoice/InvoiceModal'
 
 interface Purchase {
   id: string
@@ -322,14 +322,13 @@ export default function CustomerProfileList({
 
       {/* Invoice WA Modal */}
       {activeInvoice && (
-        <WAInvoiceModal
+        <InvoiceModal
           customer={{
             id: activeInvoice.customer.id,
             nama: activeInvoice.customer.nama,
             nomor_telp: activeInvoice.customer.nomor_telp,
             kode_customer: activeInvoice.customer.kode_customer,
           }}
-          purchase={activeInvoice.purchase || null}
           currentUserId={currentUserId}
           onClose={() => setActiveInvoice(null)}
         />
