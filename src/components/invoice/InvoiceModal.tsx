@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, MessageCircle, RotateCcw, Send, X } from 'lucide-react'
+import { Check, Copy, FileDown, Loader2, MessageCircle, RotateCcw, Send, X } from 'lucide-react'
+import { copyInvoiceImage, downloadInvoicePdf } from '@/lib/invoice-export'
 import { createClient } from '@/lib/supabase/client'
 import { buildWALink, formatDateTime } from '@/lib/utils'
 import {
@@ -111,6 +112,39 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
     ro.observe(box)
     return () => ro.disconnect()
   }, [doc])
+
+  // Copy image / PDF
+  const [exporting, setExporting] = useState<'copy' | 'pdf' | null>(null)
+  const [exportNote, setExportNote] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => setExportNote(null), [selectedId])
+
+  async function handleCopyImage() {
+    if (!docRef.current) return
+    setExporting('copy')
+    setExportNote(null)
+    try {
+      await copyInvoiceImage(docRef.current)
+      setExportNote({ ok: true, text: 'Gambar invoice tersalin. Buka chat WhatsApp customer, lalu tekan Ctrl+V.' })
+    } catch (err: any) {
+      setExportNote({ ok: false, text: err?.message || 'Gagal menyalin gambar invoice.' })
+    } finally {
+      setExporting(null)
+    }
+  }
+
+  async function handleDownloadPdf() {
+    if (!docRef.current || !selected) return
+    setExporting('pdf')
+    setExportNote(null)
+    try {
+      await downloadInvoicePdf(docRef.current, `Invoice-${selected.invoice_number}.pdf`)
+      setExportNote({ ok: true, text: `PDF ${selected.invoice_number} sudah diunduh.` })
+    } catch (err: any) {
+      setExportNote({ ok: false, text: err?.message || 'Gagal membuat PDF invoice.' })
+    } finally {
+      setExporting(null)
+    }
+  }
 
   const status = selected ? invoiceStatus(selected) : null
   const canSend = !!selected && status !== 'batal' && !!customer.nomor_telp && !sending
@@ -355,9 +389,22 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
                 onChange={(e) => setPesan(e.target.value)}
                 className="w-full flex-1 min-h-[280px] resize-none text-xs font-mono p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-green-500 leading-relaxed bg-white"
               />
+              {exportNote && (
+                <div
+                  role={exportNote.ok ? 'status' : 'alert'}
+                  className={`p-2.5 text-xs rounded-lg border flex items-start gap-1.5 ${
+                    exportNote.ok
+                      ? 'bg-green-50 border-green-200 text-green-800'
+                      : 'bg-red-50 border-red-200 text-red-700'
+                  }`}
+                >
+                  {exportNote.ok && <Check size={14} className="flex-none mt-px" aria-hidden="true" />}
+                  {exportNote.text}
+                </div>
+              )}
               <p className="text-[11px] text-gray-500">
-                Kirim ulang memakai nomor invoice yang sama. Gunakan <code className="font-mono">*teks*</code> untuk
-                huruf tebal di WhatsApp.
+                Mau invoice masuk sebagai gambar? Klik <b>Salin gambar invoice</b>, buka chat WhatsApp, lalu tekan{' '}
+                <b>Ctrl+V</b>. Kirim ulang memakai nomor invoice yang sama.
               </p>
             </div>
           </div>
@@ -373,6 +420,29 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
           >
             Batal
           </button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          {selected && (
+            <>
+              <button
+                type="button"
+                onClick={handleCopyImage}
+                disabled={!!exporting || sending}
+                className="flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
+              >
+                {exporting === 'copy' ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                Salin gambar invoice
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={!!exporting || sending}
+                className="flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
+              >
+                {exporting === 'pdf' ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <FileDown size={14} aria-hidden="true" />}
+                Unduh PDF
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={handleSend}
@@ -382,6 +452,7 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
             {sending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
             {sending ? 'Mencatat pengiriman...' : status === 'terkirim' ? 'Kirim ulang via WhatsApp' : 'Kirim via WhatsApp'}
           </button>
+          </div>
         </div>
       </div>
     </div>
