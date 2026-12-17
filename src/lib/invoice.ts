@@ -85,9 +85,18 @@ export function garansiSampai(tanggalPembelian: string, bulan: number): string {
 /** "0812345678901" -> "0812-3456-78901" for print. */
 export function formatTelpInvoice(telp: string | null | undefined): string {
   if (!telp) return '-'
+  if (telp.includes('*')) return telp // already masked (public page)
   const d = telp.replace(/\D/g, '')
   if (d.length < 8) return telp
   return [d.slice(0, 4), d.slice(4, 8), d.slice(8)].filter(Boolean).join('-')
+}
+
+/** "081234567890" -> "0812-****-7890": for the public invoice page. */
+export function maskTelp(telp: string | null | undefined): string | null {
+  if (!telp) return null
+  const d = telp.replace(/\D/g, '')
+  if (d.length < 8) return '****'
+  return `${d.slice(0, 4)}-****-${d.slice(-4)}`
 }
 
 /** "Toyota Avanza · BG 1234 XY" */
@@ -277,3 +286,13 @@ export const INVOICE_SELECT = `
     tanggal_pembelian, durasi_garansi_bulan, tukar_tambah
   )
 `
+
+/** Public link of an invoice, on the site the app is opened from. */
+export function invoicePublicUrl(origin: string, token: string): string {
+  return `${origin.replace(/\/+$/, '')}/i/${token}`
+}
+
+/** A public token is 64 hex characters (256 random bits). */
+export function isInvoiceToken(token: string): boolean {
+  return /^[0-9a-f]{64}$/.test(token)
+}

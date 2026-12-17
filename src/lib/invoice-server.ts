@@ -11,6 +11,9 @@ export function invoiceAdminClient(): SupabaseClient {
   }
   return createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
+    // Never serve invoice data from Next.js' fetch cache (a cancelled
+    // invoice must disappear from its public page at once).
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) },
   })
 }
 

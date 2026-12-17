@@ -82,3 +82,14 @@ export async function downloadInvoicePdf(node: HTMLElement, fileName: string): P
 
   pdf.save(fileName)
 }
+
+/** Download the invoice as a PNG picture (for phones that save to the gallery). */
+export async function downloadInvoicePng(node: HTMLElement, fileName: string): Promise<void> {
+  const dataUrl = await renderPng(node)
+  const a = document.createElement('a')
+  a.href = dataUrl
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}

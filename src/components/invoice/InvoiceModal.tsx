@@ -9,6 +9,7 @@ import {
   INVOICE_STATUS_LABEL,
   buildInvoiceDocWAMessage,
   formatAngka,
+  invoicePublicUrl,
   invoiceStatus,
   itemDiffers,
   itemKendaraan,
@@ -89,11 +90,19 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
   }, [onClose, sending])
 
   const selected = invoices.find((inv) => inv.id === selectedId) || null
-  const doc = useMemo(
-    () => (selected ? toInvoiceDoc(selected, customer.kode_customer) : null),
-    [selected, customer.kode_customer]
+  // Link for the customer (B7); a cancelled invoice has none
+  const publicUrl = useMemo(
+    () =>
+      selected && !selected.revoked_at && typeof window !== 'undefined'
+        ? invoicePublicUrl(window.location.origin, selected.public_token)
+        : null,
+    [selected]
   )
-  const defaultPesan = useMemo(() => (doc ? buildInvoiceDocWAMessage(doc) : ''), [doc])
+  const doc = useMemo(
+    () => (selected ? toInvoiceDoc(selected, customer.kode_customer, publicUrl) : null),
+    [selected, customer.kode_customer, publicUrl]
+  )
+  const defaultPesan = useMemo(() => (doc ? buildInvoiceDocWAMessage(doc, publicUrl) : ''), [doc, publicUrl])
 
   // New invoice selected -> fresh message
   useEffect(() => {
@@ -569,6 +578,19 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
                 Mau invoice masuk sebagai gambar? Klik <b>Salin gambar invoice</b>, buka chat WhatsApp, lalu tekan{' '}
                 <b>Ctrl+V</b>. Kirim ulang memakai nomor invoice yang sama.
               </p>
+              {publicUrl && (
+                <p className="text-[11px] text-gray-500">
+                  Link invoice untuk customer:{' '}
+                  <a
+                    href={publicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:underline break-all"
+                  >
+                    buka halaman invoice
+                  </a>
+                </p>
+              )}
               {canManage && status !== 'batal' && !revokeOpen && (
                 <button
                   type="button"

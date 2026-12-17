@@ -35,7 +35,9 @@ export async function updateSession(request: NextRequest) {
 
   const { pathname } = request.nextUrl
 
-  const isPublicPath = pathname === '/login' || pathname === '/reset-password'
+  // /i/<token>: invoice page for customers, opened from the WhatsApp link
+  const isPublicPath =
+    pathname === '/login' || pathname === '/reset-password' || pathname.startsWith('/i/')
 
   if (!user && !isPublicPath) {
     const url = request.nextUrl.clone()
