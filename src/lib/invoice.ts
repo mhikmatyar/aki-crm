@@ -121,6 +121,7 @@ export interface InvoiceRecord {
   sent_at: string | null
   send_count: number
   revoked_at: string | null
+  revoke_reason?: string | null
   created_at: string
   invoice_items: InvoiceItemRecord[]
 }
@@ -215,7 +216,7 @@ export interface PurchaseInvoiceInfo {
   changed: boolean
 }
 
-interface PurchaseLike {
+export interface PurchaseLike {
   id: string
   merek_aki: string
   tipe_aki: string
@@ -225,7 +226,7 @@ interface PurchaseLike {
   tukar_tambah: boolean
 }
 
-function itemDiffers(item: InvoiceItemRecord, p: PurchaseLike): boolean {
+export function itemDiffers(item: InvoiceItemRecord, p: PurchaseLike): boolean {
   return (
     item.merek_aki !== p.merek_aki ||
     item.tipe_aki !== p.tipe_aki ||
@@ -269,7 +270,7 @@ export function invoiceInfoByPurchase(
 /** Supabase select for an invoice with its items. */
 export const INVOICE_SELECT = `
   id, invoice_number, public_token, customer_profile_id, customer_nama, customer_telp,
-  tanggal, total, sent_at, send_count, revoked_at, created_at,
+  tanggal, total, sent_at, send_count, revoked_at, revoke_reason, created_at,
   invoice_items (
     id, invoice_id, vehicle_purchase_id, position,
     jenis_mobil, merek_mobil, plat_nomor, merek_aki, tipe_aki, harga,

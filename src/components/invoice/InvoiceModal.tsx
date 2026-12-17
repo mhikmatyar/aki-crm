@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, FileDown, Loader2, MessageCircle, RotateCcw, Send, X } from 'lucide-react'
+import { AlertTriangle, Ban, Check, Copy, FileDown, Loader2, MessageCircle, RefreshCw, RotateCcw, Send, X } from 'lucide-react'
 import { copyInvoiceImage, downloadInvoicePdf } from '@/lib/invoice-export'
 import { createClient } from '@/lib/supabase/client'
 import { buildWALink, formatDateTime } from '@/lib/utils'
@@ -10,8 +10,11 @@ import {
   buildInvoiceDocWAMessage,
   formatAngka,
   invoiceStatus,
+  itemDiffers,
+  itemKendaraan,
   toInvoiceDoc,
   type InvoiceRecord,
+  type PurchaseLike,
   type InvoiceStatus,
 } from '@/lib/invoice'
 import InvoiceDocument from './InvoiceDocument'
@@ -47,6 +50,8 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
   const [pesan, setPesan] = useState('')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [purchases, setPurchases] = useState<PurchaseLike[]>([])
+  const [canManage, setCanManage] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -61,6 +66,8 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
       if (!res.ok) throw new Error(json.error || 'Gagal menyiapkan invoice')
       setInvoices(json.invoices || [])
       setSelectedId(json.selected_id || null)
+      setPurchases(json.purchases || [])
+      setCanManage(Boolean(json.can_manage))
     } catch (err: any) {
       setLoadError(err?.message || 'Gagal menyiapkan invoice')
     } finally {
@@ -113,6 +120,75 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
     return () => ro.disconnect()
   }, [doc])
 
+  // Purchases edited after this invoice copied their data
+  const changedItems = useMemo(() => {
+    if (!selected || selected.revoked_at) return []
+    const byId = new Map(purchases.map((p) => [p.id, p]))
+    return [...selected.invoice_items]
+      .sort((a, b) => a.position - b.position)
+      .filter((it) => {
+        const p = it.vehicle_purchase_id ? byId.get(it.vehicle_purchase_id) : null
+        return p ? itemDiffers(it, p) : false
+      })
+  }, [selected, purchases])
+
+  // Cancel invoice (Owner / Super Admin)
+  const [revokeOpen, setRevokeOpen] = useState(false)
+  const [revokeReason, setRevokeReason] = useState('')
+  const [revoking, setRevoking] = useState<'only' | 'recreate' | null>(null)
+  const [revokeError, setRevokeError] = useState<string | null>(null)
+  const [revokeNote, setRevokeNote] = useState<string | null>(null)
+  useEffect(() => {
+    setRevokeOpen(false)
+    setRevokeReason('')
+    setRevokeError(null)
+  }, [selectedId])
+
+  function openRevoke(defaultReason = '') {
+    setRevokeReason(defaultReason)
+    setRevokeError(null)
+    setRevokeOpen(true)
+  }
+
+  async function handleRevoke(recreate: boolean) {
+    if (!selected) return
+    const reason = revokeReason.trim()
+    if (!reason) {
+      setRevokeError('Tulis alasan pembatalan dulu.')
+      return
+    }
+    setRevoking(recreate ? 'recreate' : 'only')
+    setRevokeError(null)
+    try {
+      const res = await fetch(`/api/invoices/${selected.id}/revoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason, recreate }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Gagal membatalkan invoice')
+
+      const listRes = await fetch(`/api/customer-profiles/${customer.id}/invoices`)
+      const list = await listRes.json()
+      if (listRes.ok) setInvoices(list.invoices || [])
+      const newId: string | undefined = json.new_invoice_ids?.[0]
+      const newNumber = (list.invoices || []).find((inv: InvoiceRecord) => inv.id === newId)?.invoice_number
+      if (newId) setSelectedId(newId)
+      setRevokeOpen(false)
+      setRevokeNote(
+        json.warning ||
+          (newNumber
+            ? `Invoice ${json.revoked} dibatalkan. Invoice baru ${newNumber} dibuat dari data terbaru.`
+            : `Invoice ${json.revoked} dibatalkan.`)
+      )
+      onSent?.()
+    } catch (err: any) {
+      setRevokeError(err?.message || 'Gagal membatalkan invoice')
+    } finally {
+      setRevoking(null)
+    }
+  }
+
   // Copy image / PDF
   const [exporting, setExporting] = useState<'copy' | 'pdf' | null>(null)
   const [exportNote, setExportNote] = useState<{ ok: boolean; text: string } | null>(null)
@@ -147,7 +223,7 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
   }
 
   const status = selected ? invoiceStatus(selected) : null
-  const canSend = !!selected && status !== 'batal' && !!customer.nomor_telp && !sending
+  const canSend = !!selected && status !== 'batal' && !!customer.nomor_telp && !sending && !revoking
 
   async function handleSend() {
     if (!selected || !doc) return
@@ -360,9 +436,96 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
                   {sendError}
                 </div>
               )}
+              {revokeNote && (
+                <div role="status" className="p-3 bg-green-50 border border-green-200 text-green-800 text-xs rounded-lg flex items-start gap-1.5">
+                  <Check size={14} className="flex-none mt-px" aria-hidden="true" />
+                  {revokeNote}
+                </div>
+              )}
               {status === 'batal' && (
                 <div role="status" className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
                   Invoice ini sudah dibatalkan dan tidak bisa dikirim.
+                  {selected?.revoke_reason && (
+                    <span className="block mt-1">
+                      Alasan: <b>{selected.revoke_reason}</b>
+                      {selected.revoked_at && <> · {formatDateTime(selected.revoked_at)}</>}
+                    </span>
+                  )}
+                </div>
+              )}
+              {changedItems.length > 0 && (
+                <div role="status" className="p-3 bg-orange-50 border border-orange-200 text-orange-900 text-xs rounded-lg">
+                  <p className="flex items-start gap-1.5 font-semibold">
+                    <AlertTriangle size={14} className="flex-none mt-px" aria-hidden="true" />
+                    Data pembelian berubah setelah invoice ini dibuat
+                  </p>
+                  <p className="mt-1">
+                    {changedItems.map((it) => itemKendaraan(it)).join(', ')}. Invoice masih memakai data lama.
+                  </p>
+                  {canManage ? (
+                    !revokeOpen && (
+                      <button
+                        type="button"
+                        onClick={() => openRevoke('Data pembelian diperbaiki')}
+                        className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-orange-900 bg-white border border-orange-300 rounded-lg hover:bg-orange-100"
+                      >
+                        <RefreshCw size={13} aria-hidden="true" />
+                        Buat ulang invoice dari data terbaru
+                      </button>
+                    )
+                  ) : (
+                    <p className="mt-1">Minta Owner atau Super Admin untuk membuat ulang invoice ini.</p>
+                  )}
+                </div>
+              )}
+              {canManage && status !== 'batal' && revokeOpen && (
+                <div className="p-3 bg-white border border-red-200 rounded-lg space-y-2">
+                  <label htmlFor="invoice-revoke-reason" className="block text-xs font-semibold text-gray-800">
+                    Batalkan invoice {selected?.invoice_number}
+                  </label>
+                  <p className="text-[11px] text-gray-600">
+                    Invoice tetap tercatat dengan status Dibatalkan, dan linknya berhenti berlaku.
+                  </p>
+                  <input
+                    id="invoice-revoke-reason"
+                    type="text"
+                    value={revokeReason}
+                    onChange={(e) => setRevokeReason(e.target.value)}
+                    maxLength={300}
+                    placeholder="Alasan, misalnya: harga salah ketik"
+                    className="w-full text-xs px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-400 focus:border-red-400"
+                  />
+                  {revokeError && (
+                    <p role="alert" className="text-xs text-red-700">{revokeError}</p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleRevoke(true)}
+                      disabled={!!revoking}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50"
+                    >
+                      {revoking === 'recreate' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
+                      Batalkan &amp; buat invoice baru
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRevoke(false)}
+                      disabled={!!revoking}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-lg disabled:opacity-50"
+                    >
+                      {revoking === 'only' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Ban size={13} aria-hidden="true" />}
+                      Batalkan saja
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRevokeOpen(false)}
+                      disabled={!!revoking}
+                      className="px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-gray-800 disabled:opacity-50"
+                    >
+                      Tidak jadi
+                    </button>
+                  </div>
                 </div>
               )}
               {!customer.nomor_telp && (
@@ -406,6 +569,16 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
                 Mau invoice masuk sebagai gambar? Klik <b>Salin gambar invoice</b>, buka chat WhatsApp, lalu tekan{' '}
                 <b>Ctrl+V</b>. Kirim ulang memakai nomor invoice yang sama.
               </p>
+              {canManage && status !== 'batal' && !revokeOpen && (
+                <button
+                  type="button"
+                  onClick={() => openRevoke()}
+                  className="self-start inline-flex items-center gap-1 text-[11px] font-medium text-red-600 hover:text-red-700 hover:underline"
+                >
+                  <Ban size={12} aria-hidden="true" />
+                  Batalkan invoice ini
+                </button>
+              )}
             </div>
           </div>
         )}

@@ -72,7 +72,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     // Purchases of this customer, latest first (date, then input time)
     const { data: purchases, error: purchasesError } = await supabase
       .from('vehicle_purchases')
-      .select('id, tanggal_pembelian, created_at, vehicles!inner(customer_id)')
+      .select('id, merek_aki, tipe_aki, harga_beli, tanggal_pembelian, durasi_garansi_bulan, tukar_tambah, created_at, vehicles!inner(customer_id)')
       .eq('vehicles.customer_id', customer.id)
       .order('tanggal_pembelian', { ascending: false })
       .order('created_at', { ascending: false })
@@ -106,8 +106,13 @@ export async function POST(request: Request, { params }: { params: { id: string 
 
     if (invoicesError) throw invoicesError
 
+    const { data: profile } = await supabase.from('user_profiles').select('role').eq('id', user.id).single()
+
     return NextResponse.json({
       customer,
+      // current purchase data, to flag invoices whose purchases were edited
+      purchases: (purchases || []).map(({ vehicles: _v, created_at: _c, ...p }: any) => p),
+      can_manage: ['super_admin', 'owner'].includes(profile?.role),
       invoices: (invoices || []) as unknown as InvoiceRecord[],
       selected_id: selectedId ?? invoices?.[0]?.id ?? null,
     })
