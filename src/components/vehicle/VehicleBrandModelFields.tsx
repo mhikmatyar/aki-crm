@@ -21,6 +21,8 @@ interface VehicleBrandModelFieldsProps {
   disabled?: boolean
   fieldClassName?: string
   labelClassName?: string
+  /** Keeps ids unique when the fields appear more than once on a page */
+  idPrefix?: string
 }
 
 const DEFAULT_CATALOG = mergeVehicleModelGroups([])
@@ -37,7 +39,10 @@ export function VehicleBrandModelFields({
   disabled = false,
   fieldClassName = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white',
   labelClassName = 'block text-sm font-medium text-gray-700 mb-1.5',
+  idPrefix = '',
 }: VehicleBrandModelFieldsProps) {
+  const brandId = `${idPrefix}merek_mobil_select`
+  const modelId = `${idPrefix}jenis_mobil_select`
   const [catalog, setCatalog] = useState<{
     groups: VehicleBrandModelGroup[]
     customBrands: string[]
@@ -127,11 +132,11 @@ export function VehicleBrandModelFields({
   return (
     <>
       <div>
-        <label htmlFor="merek_mobil_select" className={labelClassName}>
+        <label htmlFor={brandId} className={labelClassName}>
           Merek Kendaraan / Mobil <span className="text-red-500">*</span>
         </label>
         <SearchableSelect
-          id="merek_mobil_select"
+          id={brandId}
           value={brandValue}
           onChange={handleBrandSelect}
           groups={brandSelectGroups}
@@ -163,11 +168,11 @@ export function VehicleBrandModelFields({
       </div>
 
       <div>
-        <label htmlFor="jenis_mobil_select" className={labelClassName}>
+        <label htmlFor={modelId} className={labelClassName}>
           Jenis / Model Mobil <span className="text-red-500">*</span>
         </label>
         <SearchableSelect
-          id="jenis_mobil_select"
+          id={modelId}
           value={modelValue}
           onChange={onModelChange}
           groups={modelSelectGroups}

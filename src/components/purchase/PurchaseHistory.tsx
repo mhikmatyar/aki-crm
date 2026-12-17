@@ -17,9 +17,11 @@ interface PurchaseHistoryProps {
   isSuperAdmin?: boolean
   invoiceInfo?: Record<string, PurchaseInvoiceInfo>
   onOpenInvoice?: (purchaseId: string) => void
+  /** Called with the new purchase id after "Tambah Pembelian" is saved (B8) */
+  onPurchaseCreated?: (purchaseId: string) => void
 }
 
-export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin, invoiceInfo, onOpenInvoice }: PurchaseHistoryProps) {
+export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin, invoiceInfo, onOpenInvoice, onPurchaseCreated }: PurchaseHistoryProps) {
   const [showForm, setShowForm] = useState(false)
   const [editingPurchase, setEditingPurchase] = useState<VehiclePurchase | null>(null)
   const [isDeleting, setIsDeleting] = useState<string | null>(null)
@@ -36,8 +38,10 @@ export function PurchaseHistory({ vehicleId, purchases, onRefresh, isSuperAdmin,
       throw new Error(error.error || 'Failed to create purchase')
     }
 
+    const created = await res.json().catch(() => null)
     setShowForm(false)
     onRefresh()
+    if (created?.id) onPurchaseCreated?.(created.id)
   }
 
   const handleUpdate = async (data: VehiclePurchaseFormData) => {

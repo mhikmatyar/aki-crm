@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ChevronLeft, Phone, User, Briefcase, MessageCircle, Pencil } from 'lucide-react'
+import { ChevronLeft, Phone, User, Briefcase, MessageCircle, Pencil, Plus } from 'lucide-react'
 import { VehicleList } from '@/components/vehicle'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -37,6 +37,8 @@ export function CustomerDetailClient({
   // Purchase whose invoice the modal opens; null = the latest purchase
   const [invoicePurchaseId, setInvoicePurchaseId] = useState<string | null>(null)
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([])
+  // Modal opened right after "Tambah Pembelian" was saved
+  const [invoiceJustSaved, setInvoiceJustSaved] = useState(false)
   const [isEditingProfile, setIsEditingProfile] = useState(false)
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [profileError, setProfileError] = useState<string | null>(null)
@@ -163,8 +165,9 @@ export function CustomerDetailClient({
     [invoices, customer]
   )
 
-  const openInvoice = (purchaseId: string | null) => {
+  const openInvoice = (purchaseId: string | null, justSaved = false) => {
     setInvoicePurchaseId(purchaseId)
+    setInvoiceJustSaved(justSaved)
     setShowInvoiceModal(true)
   }
 
@@ -269,6 +272,13 @@ export function CustomerDetailClient({
           </div>
           
           <div className="flex items-center gap-2 flex-wrap">
+            <Link
+              href={`/customers/new?telp=${encodeURIComponent(customer.nomor_telp || '')}&repeat=1`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+            >
+              <Plus size={15} aria-hidden="true" />
+              Tambah Transaksi
+            </Link>
             <Button
               type="button"
               onClick={() => openInvoice(null)}
@@ -533,6 +543,7 @@ export function CustomerDetailClient({
         isSuperAdmin={isSuperAdmin}
         invoiceInfo={invoiceInfo}
         onOpenInvoice={(purchaseId) => openInvoice(purchaseId)}
+        onPurchaseCreated={(purchaseId) => openInvoice(purchaseId, true)}
       />
 
       {/* Statistics Summary */}
@@ -576,6 +587,7 @@ export function CustomerDetailClient({
             kode_customer: (customer as any).kode_customer,
           }}
           purchaseId={invoicePurchaseId}
+          justSaved={invoiceJustSaved}
           currentUserId={currentUserId}
           onClose={() => {
             setShowInvoiceModal(false)

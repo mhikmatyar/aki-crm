@@ -4,14 +4,18 @@ import CustomerForm from '@/components/customers/CustomerForm'
 import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 
-export default async function NewCustomerPage() {
+export default async function NewCustomerPage({
+  searchParams,
+}: {
+  searchParams: { telp?: string; repeat?: string }
+}) {
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
   return (
-    <div className="max-w-3xl">
+    <div className="max-w-6xl">
       <div className="mb-6">
         <Link
           href="/customers"
@@ -22,13 +26,15 @@ export default async function NewCustomerPage() {
         </Link>
         <h1 className="text-2xl font-bold text-gray-900">Tambah Customer Baru</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Buat customer, kendaraan pertama, dan pembelian aki pertama dalam satu alur.
+          Buat customer, kendaraan, dan pembelian aki dalam satu alur. Satu kali simpan menjadi satu invoice.
         </p>
       </div>
 
-      <div className="bg-white rounded-xl border border-gray-200 p-6">
-        <CustomerForm userId={user.id} />
-      </div>
+      <CustomerForm
+        userId={user.id}
+        initialPhone={typeof searchParams.telp === 'string' ? searchParams.telp.slice(0, 30) : ''}
+        autoUseExisting={searchParams.repeat === '1'}
+      />
     </div>
   )
 }

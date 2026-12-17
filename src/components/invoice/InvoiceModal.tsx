@@ -32,6 +32,8 @@ interface Props {
   currentUserId?: string
   onClose: () => void
   onSent?: () => void
+  /** Shown right after a transaction is saved (B8): title, note and close label change. */
+  justSaved?: boolean
 }
 
 const STATUS_STYLE: Record<InvoiceStatus, string> = {
@@ -43,7 +45,7 @@ const STATUS_STYLE: Record<InvoiceStatus, string> = {
 const PREVIEW_SCALE = 0.46
 const DOC_WIDTH = 794
 
-export default function InvoiceModal({ customer, purchaseId, currentUserId = '', onClose, onSent }: Props) {
+export default function InvoiceModal({ customer, purchaseId, currentUserId = '', onClose, onSent, justSaved = false }: Props) {
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -310,9 +312,13 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
             </div>
             <div>
               <h2 id="invoice-modal-title" className="font-semibold text-gray-900 text-base">
-                Kirim Invoice via WhatsApp
+                {justSaved ? 'Transaksi tersimpan' : 'Kirim Invoice via WhatsApp'}
               </h2>
-              <p className="text-xs text-gray-500">Struk &amp; bukti garansi elektronik untuk customer</p>
+              <p className="text-xs text-gray-500">
+                {justSaved && selected
+                  ? `Invoice ${selected.invoice_number} dibuat otomatis (${selected.invoice_items.length} aki). Kirim sekarang ke WhatsApp customer?`
+                  : 'Struk & bukti garansi elektronik untuk customer'}
+              </p>
             </div>
           </div>
           <button
@@ -613,7 +619,7 @@ export default function InvoiceModal({ customer, purchaseId, currentUserId = '',
             disabled={sending}
             className="px-4 py-2 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
           >
-            Batal
+            {justSaved ? 'Nanti saja' : 'Batal'}
           </button>
           <div className="flex flex-wrap items-center justify-end gap-2">
           {selected && (

@@ -16,9 +16,10 @@ interface VehicleListProps {
   /** Invoice per purchase id (B5) */
   invoiceInfo?: Record<string, PurchaseInvoiceInfo>
   onOpenInvoice?: (purchaseId: string) => void
+  onPurchaseCreated?: (purchaseId: string) => void
 }
 
-export function VehicleList({ customerId, vehicles, onRefresh, isSuperAdmin, invoiceInfo, onOpenInvoice }: VehicleListProps) {
+export function VehicleList({ customerId, vehicles, onRefresh, isSuperAdmin, invoiceInfo, onOpenInvoice, onPurchaseCreated }: VehicleListProps) {
   const [showForm, setShowForm] = useState(false)
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null)
   const [isDeleting, setIsDeleting] = useState<string | null>(null)
@@ -179,6 +180,7 @@ export function VehicleList({ customerId, vehicles, onRefresh, isSuperAdmin, inv
                         isSuperAdmin={isSuperAdmin}
                         invoiceInfo={invoiceInfo}
                         onOpenInvoice={onOpenInvoice}
+                        onPurchaseCreated={onPurchaseCreated}
                       />
                     </div>
                   </div>
