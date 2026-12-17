@@ -64,11 +64,15 @@ async function runBackup() {
     console.log(`✓ ${table}: ${allRows.length} baris data berhasil disalin`)
   }
 
-  const dateStr = new Date().toISOString().split('T')[0]
-  const filename = `backup-aki-crm-${dateStr}.json`
+  // Local date and time in the name, so a second backup on the same day
+  // never overwrites the first one.
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`
+  const filename = `backup-aki-crm-${stamp}.json`
   const filePath = path.join(backupDir, filename)
 
-  fs.writeFileSync(filePath, JSON.stringify(backupData, null, 2), 'utf8')
+  fs.writeFileSync(filePath, JSON.stringify(backupData, null, 2), { encoding: 'utf8', flag: 'wx' })
   console.log(`\n🎉 SUKSES! File backup tersimpan di:\n${filePath}`)
 }
 
