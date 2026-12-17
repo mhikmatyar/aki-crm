@@ -14,6 +14,9 @@ export default async function NewCustomerPage({
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
+  // Opened with "Tambah Transaksi" from a customer's detail page
+  const isRepeat = searchParams.repeat === '1' && !!searchParams.telp
+
   return (
     <div className="max-w-6xl">
       <div className="mb-6">
@@ -24,9 +27,11 @@ export default async function NewCustomerPage({
           <ChevronLeft size={16} />
           Kembali ke Database Customer
         </Link>
-        <h1 className="text-2xl font-bold text-gray-900">Tambah Customer Baru</h1>
+        <h1 className="text-2xl font-bold text-gray-900">{isRepeat ? 'Tambah Transaksi' : 'Tambah Customer Baru'}</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Buat customer, kendaraan, dan pembelian aki dalam satu alur. Satu kali simpan menjadi satu invoice.
+          {isRepeat
+            ? 'Pembelian aki untuk customer yang sudah terdaftar. Satu kali simpan menjadi satu invoice.'
+            : 'Buat customer, kendaraan, dan pembelian aki dalam satu alur. Satu kali simpan menjadi satu invoice.'}
         </p>
       </div>
 
