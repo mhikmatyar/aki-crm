@@ -203,22 +203,23 @@ const InvoiceDocument = forwardRef<HTMLDivElement, Props>(function InvoiceDocume
 
       {/* Warranty terms + signature */}
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 24, marginTop: 44, padding: '0 12px' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 400, fontSize: 12.5, lineHeight: 1.55, color: C.red }}>
-          <div style={{ fontSize: 15, fontWeight: 700 }}>Ketentuan Garansi</div>
-          {INVOICE_STORE.ketentuanGaransi.map((t, i) => (
-            <div key={i}>
-              {i + 1}. {t}
-            </div>
-          ))}
-        </div>
-        <div style={{ width: 190, flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, fontSize: 13, color: C.strong }}>
-          <div>Dengan Hormat,</div>
-          {/* Room for a hand signature or stamp */}
-          <div style={{ height: 72 }} />
-          <div style={{ borderTop: `1px solid ${C.strong}`, paddingTop: 4, minWidth: 150, textAlign: 'center' }}>
-            {INVOICE_STORE.penandaTangan}
+        {INVOICE_STORE.ketentuanGaransi.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 400, fontSize: 12.5, lineHeight: 1.55, color: C.red }}>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>Ketentuan Garansi</div>
+            {INVOICE_STORE.ketentuanGaransi.map((t, i) => (
+              <div key={i}>
+                {i + 1}. {t}
+              </div>
+            ))}
           </div>
-          <div style={{ fontSize: 12, color: C.muted }}>{INVOICE_STORE.nama}</div>
+        ) : (
+          <div />
+        )}
+        <div style={{ width: 210, flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, fontSize: 13, color: C.strong }}>
+          <div>Dengan Hormat,</div>
+          {/* Store stamp only, no signer name */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={INVOICE_STORE.cap} alt={`Cap ${INVOICE_STORE.nama}`} style={{ width: 190, height: 'auto', transform: 'rotate(-4deg)', opacity: 0.92 }} />
         </div>
       </div>
 

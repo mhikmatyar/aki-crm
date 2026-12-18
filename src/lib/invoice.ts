@@ -4,32 +4,34 @@ import { id as idLocale } from 'date-fns/locale'
 /**
  * Store details printed on every invoice.
  *
- * Values in [BRACKETS] are placeholders until the client sends the real
- * ones (B2: store address, store WA number, signer name, warranty terms).
- * Change them here only; every invoice reads from this object.
+ * Change them here only; every invoice reads from this object when it is
+ * shown, so a change here also shows on invoices made earlier.
+ *
+ * The signature area shows only the store stamp (no signer name), as the
+ * client asked on 2026-12-18. Warranty terms are left empty for now; the
+ * "Ketentuan Garansi" block is hidden while the list is empty.
  */
-export const INVOICE_STORE = {
+export const INVOICE_STORE: {
+  nama: string
+  alamat: string
+  telp: string
+  ketentuanGaransi: readonly string[]
+  ucapan: string
+  logo: string
+  cap: string
+} = {
   nama: 'Pusat Aki',
   alamat: 'Jl. Dr. M. Isa, Duku, Kec. Ilir Tim. II, Kota Palembang, Sumatera Selatan 30114',
   telp: '0821-7263-678',
-  penandaTangan: '[NAMA PENANDA TANGAN]',
-  ketentuanGaransi: [
-    'Simpan invoice ini sebagai bukti garansi yang sah.',
-    'Gratis cek aki berkala di toko kami selama masa garansi.',
-    '[SYARAT GARANSI LAIN DARI TOKO]',
-  ],
+  ketentuanGaransi: [],
   ucapan: 'Terima kasih telah memilih Pusat Aki',
   logo: '/logo-app.png',
-} as const
+  cap: '/cap-toko.png',
+}
 
 /** True while any store detail is still a [PLACEHOLDER]. */
 export function invoiceStoreHasPlaceholders(): boolean {
-  const values = [
-    INVOICE_STORE.alamat,
-    INVOICE_STORE.telp,
-    INVOICE_STORE.penandaTangan,
-    ...INVOICE_STORE.ketentuanGaransi,
-  ]
+  const values = [INVOICE_STORE.alamat, INVOICE_STORE.telp, ...INVOICE_STORE.ketentuanGaransi]
   return values.some((v) => /^\[.*\]$/.test(v.trim()))
 }
 
