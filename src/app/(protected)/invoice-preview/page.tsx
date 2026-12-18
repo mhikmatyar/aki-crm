@@ -92,8 +92,8 @@ export default function InvoicePreviewPage() {
 
       {placeholders && (
         <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-          Tulisan dalam [KURUNG SIKU] masih menunggu data dari toko: alamat, nomor WA toko, nama penanda
-          tangan, dan syarat garansi.
+          Tulisan dalam [KURUNG SIKU] masih menunggu data dari toko: nama penanda
+          tangan dan syarat garansi.
         </div>
       )}
 

@@ -10,8 +10,8 @@ import { id as idLocale } from 'date-fns/locale'
  */
 export const INVOICE_STORE = {
   nama: 'Pusat Aki',
-  alamat: '[ALAMAT TOKO]',
-  telp: '[NOMOR WA TOKO]',
+  alamat: 'Jl. Dr. M. Isa, Duku, Kec. Ilir Tim. II, Kota Palembang, Sumatera Selatan 30114',
+  telp: '0821-7263-678',
   penandaTangan: '[NAMA PENANDA TANGAN]',
   ketentuanGaransi: [
     'Simpan invoice ini sebagai bukti garansi yang sah.',
